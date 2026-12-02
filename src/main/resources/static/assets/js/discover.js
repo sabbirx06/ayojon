@@ -1,8 +1,8 @@
 import { $, $$, escapeHtml, api } from './shared.js';
-import { shortDate, priceText, safeUrl } from './event-format.js';
+import { eventCard, hideBrokenPosters } from './event-card.js';
 
 /* --- VIEW: Discover search and filters (Tasnia, Sprint 1, F5) --- */
-// Tasnia: Sprint 2 trending feed. Nora: Sprint 2 GPS radius. Sabbir: Sprint 3 recommendations.
+// Trending (F8) lives on the Events page. Nora: Sprint 2 GPS radius. Sabbir: Sprint 3 recommendations.
 const form = $('#discover-filters');
 let categoriesLoaded = false;
 let latestSearch = 0;
@@ -38,26 +38,6 @@ function showFeedback(title, message) {
   $('#search-feedback').hidden = false;
 }
 
-function card(event) {
-  const poster = safeUrl(event.posterUrl);
-  return `
-    <article class="event-card">
-      <div class="event-image">
-        ${poster ? `<img src="${escapeHtml(poster)}" alt="" width="700" height="438" loading="lazy">` : ''}
-        <span class="date-chip">${escapeHtml(shortDate(event.startTime))}</span>
-      </div>
-      <div class="event-card-body">
-        <span class="event-category">${escapeHtml(event.category)}</span>
-        <h3><a class="card-link" href="#event-detail?id=${event.id}">${escapeHtml(event.title)}</a></h3>
-        <p class="event-location">⌖ ${escapeHtml(event.venueName)}, ${escapeHtml(event.area)}</p>
-        <div class="event-card-meta">
-          <span class="event-price"><strong>${escapeHtml(priceText(event.price))}</strong></span>
-          ${event.verified ? '<span class="trust-badge">✧ Verified</span>' : ''}
-        </div>
-      </div>
-    </article>`;
-}
-
 async function search() {
   const request = ++latestSearch;
   $('#search-count').textContent = 'Searching…';
@@ -71,7 +51,8 @@ async function search() {
       return;
     }
     $('#search-feedback').hidden = true;
-    $('#search-results-grid').innerHTML = events.map(card).join('');
+    $('#search-results-grid').innerHTML = events.map(event => eventCard(event)).join('');
+    document.dispatchEvent(new CustomEvent('ayojon:cardsrendered'));
   } catch (error) {
     if (request !== latestSearch) return;
     $('#search-count').textContent = '';
@@ -91,9 +72,7 @@ async function loadCategories() {
 }
 
 // Some organizer poster links are dead; show the plain card background instead of a broken image.
-$('#search-results-grid').addEventListener('error', event => {
-  if (event.target.tagName === 'IMG') event.target.remove();
-}, true);
+hideBrokenPosters($('#search-results-grid'));
 $('.category-pills').addEventListener('click', event => {
   const button = event.target.closest('button');
   if (!button) return;
