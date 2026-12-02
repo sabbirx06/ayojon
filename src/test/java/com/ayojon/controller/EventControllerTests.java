@@ -222,6 +222,24 @@ class EventControllerTests {
                 .andExpect(jsonPath("$.message").value("This event was already reviewed and can no longer be edited."));
     }
 
+    @Test
+    void nearbySearchPassesLocationAndDefaultsRadiusTo10() throws Exception {
+        mvc.perform(loggedIn(get("/api/events").param("lat", "23.81").param("lng", "90.41")))
+                .andExpect(status().isOk());
+        verify(events).search(new EventFilter(null, null, null, null, null, null, 23.81, 90.41, 10));
+    }
+
+    @Test
+    void badLocationIsRejected() throws Exception {
+        mvc.perform(loggedIn(get("/api/events").param("lat", "23.81")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(loggedIn(get("/api/events").param("lat", "200").param("lng", "90")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(loggedIn(get("/api/events").param("lat", "23").param("lng", "90").param("radiusKm", "500")))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(events);
+    }
+    
     // ---------------------------------------------------------------- helpers
 
     private EventSummary summary() {

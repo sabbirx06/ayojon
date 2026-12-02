@@ -47,7 +47,10 @@ public class EventController {
                                      @RequestParam(required = false) String city,
                                      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
                                      @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate until,
-                                     @RequestParam(required = false) String price) {
+                                     @RequestParam(required = false) String price,
+                                     @RequestParam(required = false) Double lat,
+                                     @RequestParam(required = false) Double lng,
+                                     @RequestParam(required = false) Integer radiusKm)  {
         String query = blankToNull(q);
         String priceFilter = blankToNull(price);
         if (query != null && query.length() > 100) {
@@ -59,7 +62,23 @@ public class EventController {
         if (from != null && until != null && from.isAfter(until)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The From date must be on or before the Until date.");
         }
-        return events.search(new EventFilter(query, categoryId, blankToNull(city), from, until, priceFilter));
+        if ((lat == null) != (lng == null)) {
+          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Latitude and longitude must be given together.");
+        }
+        if (lat != null) {
+            if (!Double.isFinite(lat) || lat < -90 || lat > 90 || !Double.isFinite(lng) || lng < -180 || lng > 180) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The location is not valid.");
+            }
+            if (radiusKm == null) radiusKm = 10;
+            if (radiusKm < 1 || radiusKm > 100) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Radius must be between 1 and 100 km.");
+            }
+        } else {
+            radiusKm = null;
+        }
+        return events.search(new EventFilter(query, categoryId, blankToNull(city), from, until, priceFilter,
+            lat, lng, radiusKm));
+            
     }
 
     @GetMapping("/categories")
