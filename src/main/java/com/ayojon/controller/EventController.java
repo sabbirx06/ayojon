@@ -2,6 +2,7 @@ package com.ayojon.controller;
 
 import com.ayojon.model.Event;
 import com.ayojon.model.EventCategory;
+import com.ayojon.model.EventChangeNotifier;
 import com.ayojon.model.EventDetails;
 import com.ayojon.model.EventFilter;
 import com.ayojon.model.EventNotEditableException;
@@ -14,6 +15,7 @@ import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -33,10 +35,14 @@ import org.springframework.web.server.ResponseStatusException;
 public class EventController {
     private final EventRepository events;
     private final UserRepository users;
+    private final EventChangeNotifier notifier;
 
-    public EventController(EventRepository events, UserRepository users) {
+    @Autowired
+    public EventController(EventRepository events, UserRepository users,
+                           @Autowired(required = false) EventChangeNotifier notifier) {
         this.events = events;
         this.users = users;
+        this.notifier = notifier;
     }
 
     // ---------------------------------------------------------------- discovery (F5, F6)
@@ -140,6 +146,27 @@ public class EventController {
                     "This event was already reviewed and can no longer be edited.");
         }
         return Map.of("message", "Event updated and resubmitted for review.");
+    }
+
+    @PutMapping("/{id}/details")
+    public Map<String, String> updatePublishedDetails(@PathVariable int id,
+                                                      @RequestBody EventUpdateSupport.LiveEventUpdate update,
+                                                      Principal principal) {
+        var organizer = users.findByEmail(principal.getName())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        var existing = events.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
+        if (existing.organizerId() != organizer.id()) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only edit your own events.");
+        }
+        if ("DRAFT".equals(existing.status()) || "CANCELLED".equals(existing.status())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Only published events can update live schedule, venue, or status.");
+        }
+        String status = EventUpdateSupport.applyPublishedUpdate(existing, organizer.id(), update, events, notifier);
+        return Map.of(
+                "status", status,
+                "message", "Event details updated. Followers have been notified of any changes.");
     }
 
     private void validate(EventSubmission s) {

@@ -9,11 +9,13 @@ with Spring MVC JSON controllers and browser-rendered HTML views.
 | Model | `model/User.java`, `model/UserRepository.java`, `model/Attendance.java`, `model/AttendanceRepository.java` | Represent account and attendance data and execute parameterized database queries. Password hashes stay out of JSON responses. |
 | Model | `model/Event.java`, `model/EventNotEditableException.java`, `model/EventRepository.java` | Organizer and admin view of an event (any status): submission, editing drafts, and review. |
 | Model | `model/EventSummary.java`, `model/EventDetails.java`, `model/EventCategory.java`, `model/EventFilter.java`, `model/EventRepository.java` | Public discovery: the parameterized event search (F5) and the published-only event lookup (F6). |
+| Model | `model/FollowedEvent.java`, `model/EventFollowRepository.java`, `model/Notification.java`, `model/NotificationRepository.java`, `model/NotificationCreatedEvent.java`, `model/EventChangeNotifier.java` | Event follow subscriptions, time/venue/status diff detection, persisted notifications, and domain events. |
+| Model | `model/Review.java`, `model/ReviewSummary.java`, `model/ReviewRepository.java` | Numerical ratings and brief written reviews tied to verified attendance. |
 | Controller | `controller/AuthController.java`, `controller/AttendanceController.java` | Handle authentication and attendance URLs, validate input, call the model, and return response data or HTTP errors. |
-| Controller | `controller/EventController.java` | Handle `/api/events` URLs: validate search filters and organizer submissions, call `EventRepository`, and return events or HTTP errors. |
-| Controller | `controller/AdminController.java` | Handle `/api/admin` URLs for admin review of events, users and disputes. |
-| View | `resources/static/index.html`, `styles.css`, `assets/js/auth.js`, `assets/js/profile.js` | Display the interface, submit user actions, and render controller responses. |
-| View | `assets/js/discover.js`, `assets/js/event-detail.js`, `assets/js/event-format.js` | Discover search and filters (F5) and the event detail page (F6). |
+| Controller | `controller/EventController.java`, `controller/EventFollowController.java`, `controller/NotificationController.java`, `controller/ReviewController.java` | Handle `/api/events` search/submissions/live updates, `/api/events/{id}/follow` subscriptions, `/api/events/{id}/reviews` post-attendance reviews, and `/api/notifications` + `/stream` SSE push. |
+| Controller | `controller/AdminController.java` | Handle `/api/admin` URLs for admin review of events, authenticated Verified trust badges, live event status/detail updates, users, and disputes. |
+| View | `resources/static/index.html`, `styles.css`, `assets/js/auth.js`, `assets/js/profile.js`, `assets/js/notifications.js` | Display the interface, submit user actions, manage real-time SSE notifications, and render controller responses. |
+| View | `assets/js/discover.js`, `assets/js/event-detail.js`, `assets/js/event-format.js` | Discover search and filters (F5), Verified trust badge display, Follow Event Updates, and the event detail page (F6). |
 | Routing and security | Spring MVC annotations, `config/SecurityConfig.java` | Route requests, enforce CSRF, authenticate sessions, and handle login/logout. Authentication reads accounts through the same model repository. |
 
 ```mermaid
