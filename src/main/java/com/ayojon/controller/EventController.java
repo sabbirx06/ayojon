@@ -183,6 +183,10 @@ public class EventController {
         if (s.latitude() == null || s.longitude() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Coordinates are required.");
         }
+        if (s.latitude() < -90 || s.latitude() > 90 || s.longitude() < -180 || s.longitude() > 180) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                "Coordinates are not valid (latitude -90 to 90, longitude -180 to 180).");
+        }
         // ADDED (poster): the poster link is optional, but if present it must be an http(s) URL
         if (s.posterUrl() != null && !s.posterUrl().isBlank()
                 && (!s.posterUrl().trim().matches("^https?://\\S+$") || s.posterUrl().length() > 2000)) {

@@ -40,7 +40,7 @@ public class EventRepository {
     // FLAT-SCHEMA: venue name, area and poster come straight from the event table
     private static final String BASE_SELECT = """
             SELECT e.event_id, e.organizer_id, u.name AS organizer_name,
-                   ec.category_name, e.venue_name, e.area AS area_name,
+                   ec.category_name, e.venue_name, e.area AS area_name, e.venue_address, e.latitude, e.longitude,
                    e.title, e.description,
                    e.start_time, e.end_time,
                    e.ticket_url, e.poster_url, e.status, e.created_at,
@@ -80,7 +80,10 @@ public class EventRepository {
             row.getString("created_at"),
             row.getString("latest_decision"),
             row.getString("latest_note"),
-            row.getString("poster_url"));
+            row.getString("poster_url"),
+            row.getString("venue_address"),
+            nullableDouble(row, "latitude"),
+            nullableDouble(row, "longitude"));
 
     public List<Event> findByOrganizerId(int organizerId) {
         return jdbc.query(BASE_SELECT + " WHERE e.organizer_id = ? ORDER BY e.created_at DESC",
@@ -299,5 +302,10 @@ public class EventRepository {
 
     private static String contains(String text) {
         return "%" + escapeLike(text) + "%";
+    }
+
+    private static Double nullableDouble(ResultSet row, String column) throws SQLException {
+        BigDecimal value = row.getBigDecimal(column);
+        return value == null ? null : value.doubleValue();
     }
 }

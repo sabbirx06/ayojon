@@ -239,6 +239,16 @@ class EventControllerTests {
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(events);
     }
+
+    @Test
+    void organizerCannotSubmitOutOfRangeCoordinates() throws Exception {
+        when(users.findByEmail("org@example.com")).thenReturn(Optional.of(
+                new User(10, "Organizer", "org@example.com", "ORGANIZER", 0, "hash")));
+        mvc.perform(organizerPost("/api/events", updateBody().replace("23.7937", "123.7937")))
+                .andExpect(status().isBadRequest());
+        verify(events, never()).create(anyInt(), any(), any(), any(), any(), anyDouble(), anyDouble(),
+                any(), any(), any(), any(), any(), any());
+    }
     
     // ---------------------------------------------------------------- helpers
 
@@ -296,6 +306,16 @@ class EventControllerTests {
         var response = mvc.perform(get("/api/auth/csrf").session(session)).andExpect(status().isOk()).andReturn();
         JsonNode body = JsonMapper.builder().build().readTree(response.getResponse().getContentAsString());
         return new Csrf(session, body.get("headerName").stringValue(), body.get("token").stringValue());
+    }
+
+    private MockHttpServletRequestBuilder organizerPost(String url, String body) throws Exception {
+        var csrf = csrf();
+        return post(url)
+                .session(csrf.session())
+                .sessionAttr("SPRING_SECURITY_CONTEXT", authContext("org@example.com", "ROLE_ORGANIZER"))
+                .header(csrf.header(), csrf.token())
+                .contentType("application/json")
+                .content(body);
     }
 
     private record Csrf(MockHttpSession session, String header, String token) {}
