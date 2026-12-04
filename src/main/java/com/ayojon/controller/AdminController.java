@@ -2,8 +2,11 @@ package com.ayojon.controller;
 
 import com.ayojon.model.*;
 import java.security.Principal;
+import java.sql.Timestamp;
+import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.*;
@@ -12,20 +15,36 @@ import org.springframework.web.server.ResponseStatusException;
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
+    private static final List<String> LIVE_STATUSES = List.of("PUBLISHED", "CANCELLED", "COMPLETED");
+
     private final EventRepository events;
     private final AdminReviewRepository reviews;
     private final UserRepository users;
     private final DisputeRepository disputes;
+    private final EventChangeNotifier notifier;
 
+    @Autowired
     public AdminController(EventRepository events, AdminReviewRepository reviews,
-                           UserRepository users, DisputeRepository disputes) {
+                           UserRepository users, DisputeRepository disputes,
+                           @Autowired(required = false) EventChangeNotifier notifier) {
         this.events = events;
         this.reviews = reviews;
         this.users = users;
         this.disputes = disputes;
+        this.notifier = notifier;
     }
 
-    public record ReviewDecision(String decision, String note) {}
+    public record ReviewDecision(String decision, String note, Boolean verify, String sourceUrl) {
+        public ReviewDecision(String decision, String note) {
+            this(decision, note, null, null);
+        }
+    }
+
+    public record VerificationDecision(Boolean verified, String sourceUrl) {}
+    public record EventStatusUpdate(String status, String note) {}
+    public record AdminEventUpdate(String startTime, String endTime, String venueName,
+                                   String venueAddress, String areaName, Double latitude,
+                                   Double longitude, String status) {}
     public record DisputeStatusUpdate(String status) {}
 
     @GetMapping("/stats")
@@ -77,6 +96,15 @@ public class AdminController {
             case "APPROVED" -> {
                 events.updateStatus(id, "PUBLISHED");
                 reviews.create(id, admin.id(), "APPROVED", note);
+                if (Boolean.TRUE.equals(decision.verify())) {
+                    String source = sanitizeVerificationSource(decision.sourceUrl());
+                    events.updateVerification(id, true);
+                    reviews.create(id, admin.id(), "VERIFIED",
+                            source != null ? source : "Verified by admin on approval");
+                }
+                if (notifier != null) {
+                    notifier.notifyStatusChange(event, "PUBLISHED");
+                }
                 yield Map.of("message", "Event approved and published.");
             }
             case "REJECTED" -> {
@@ -85,6 +113,9 @@ public class AdminController {
                 }
                 events.updateStatus(id, "CANCELLED");
                 reviews.create(id, admin.id(), "REJECTED", note);
+                if (notifier != null) {
+                    notifier.notifyStatusChange(event, "CANCELLED");
+                }
                 yield Map.of("message", "Event rejected.");
             }
             case "REVISION_REQUESTED" -> {
@@ -97,6 +128,90 @@ public class AdminController {
             default -> throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Decision must be APPROVED, REJECTED, or REVISION_REQUESTED.");
         };
+    }
+
+    @PostMapping("/events/{id}/verify")
+    public Map<String, Object> verifyEvent(@PathVariable int id, @RequestBody VerificationDecision decision,
+                                           Principal principal) {
+        var admin = users.findByEmail(principal.getName())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        var event = events.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
+
+        boolean targetVerified = decision.verified() == null || decision.verified();
+        if (targetVerified && !"PUBLISHED".equals(event.status())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Only published events can receive an authenticated Verified trust badge.");
+        }
+
+        String source = sanitizeVerificationSource(decision.sourceUrl());
+        events.updateVerification(id, targetVerified);
+        reviews.create(id, admin.id(), targetVerified ? "VERIFIED" : "UNVERIFIED",
+                source != null ? source
+                        : (targetVerified ? "Authenticated Verified trust badge issued by admin"
+                        : "Verified trust badge revoked by admin"));
+
+        return Map.of(
+                "verified", targetVerified,
+                "message", targetVerified
+                        ? "Authenticated Verified trust badge issued."
+                        : "Verified trust badge revoked.");
+    }
+
+    @PostMapping("/events/{id}/status")
+    public Map<String, String> updateEventStatus(@PathVariable int id, @RequestBody EventStatusUpdate update,
+                                                 Principal principal) {
+        var admin = users.findByEmail(principal.getName())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        var event = events.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
+
+        if ("DRAFT".equals(event.status())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Use event review to approve or reject pending drafts.");
+        }
+        String newStatus = update.status() == null ? "" : update.status().trim();
+        if (!LIVE_STATUSES.contains(newStatus)) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Status must be PUBLISHED, CANCELLED, or COMPLETED.");
+        }
+
+        if (!newStatus.equals(event.status())) {
+            events.updateStatus(id, newStatus);
+            events.logChange(id, admin.id(), "Admin changed status from " + event.status() + " to " + newStatus);
+            if (notifier != null) {
+                notifier.notifyStatusChange(event, newStatus);
+            }
+        }
+        return Map.of("status", newStatus, "message", "Event status updated to " + newStatus + ".");
+    }
+
+    @PutMapping("/events/{id}/details")
+    public Map<String, String> updateEventDetails(@PathVariable int id,
+                                                  @RequestBody EventUpdateSupport.LiveEventUpdate update,
+                                                  Principal principal) {
+        var admin = users.findByEmail(principal.getName())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        var event = events.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
+        if ("DRAFT".equals(event.status())) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Draft events must be reviewed before live updates.");
+        }
+        String status = EventUpdateSupport.applyPublishedUpdate(event, admin.id(), update, events, notifier);
+        return Map.of(
+                "status", status,
+                "message", "Event details updated. Followers have been notified of any changes.");
+    }
+
+    private static String sanitizeVerificationSource(String raw) {
+        if (raw == null || raw.isBlank()) return null;
+        String trimmed = raw.trim();
+        if (trimmed.length() > 500 || trimmed.toLowerCase().startsWith("javascript:")) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                    "Verification source must be a safe URL or note (max 500 characters).");
+        }
+        return trimmed;
     }
 
     @GetMapping("/events/{id}/reviews")

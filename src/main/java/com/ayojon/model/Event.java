@@ -6,4 +6,17 @@ public record Event(int eventId, int organizerId, String organizerName,
                     String startTime, String endTime,
                     String ticketUrl, String status, String createdAt,
                     String latestDecision, String latestNote,
-                    String posterUrl) {}   // ADDED (poster)
+                    String posterUrl, String venueAddress,
+                    Double latitude, Double longitude, boolean verified) {
+    public Event(int eventId, int organizerId, String organizerName,
+                 String categoryName, String venueName, String areaName,
+                 String title, String description,
+                 String startTime, String endTime,
+                 String ticketUrl, String status, String createdAt,
+                 String latestDecision, String latestNote,
+                 String posterUrl) {
+        this(eventId, organizerId, organizerName, categoryName, venueName, areaName,
+                title, description, startTime, endTime, ticketUrl, status, createdAt,
+                latestDecision, latestNote, posterUrl, null, null, null, false);
+    }
+}
