@@ -36,6 +36,7 @@ class AdminControllerTests {
     @MockitoBean AdminReviewRepository reviews;
     @MockitoBean UserRepository users;
     @MockitoBean DisputeRepository disputes;
+    @MockitoBean EventChangeNotifier notifier;
 
     @Test
     void unauthenticatedUserCannotAccessPendingEvents() throws Exception {
@@ -167,6 +168,131 @@ class AdminControllerTests {
 
         verify(events).updateStatus(1, "CANCELLED");
         verify(reviews).create(1, 99, "REJECTED", "Spam listing");
+        verify(notifier).notifyStatusChange(sampleEvent, "CANCELLED");
+    }
+
+    @Test
+    void adminCanApproveAndIssueVerifiedBadge() throws Exception {
+        var sampleEvent = new Event(1, 10, "Organizer A", "Music", "Rooftop Banani", "Dhaka",
+                "Concert", "Description", "2026-11-20T18:00:00", "2026-11-20T22:00:00",
+                null, "DRAFT", "2026-11-12T10:00:00", null, null, null);
+        when(events.findById(1)).thenReturn(Optional.of(sampleEvent));
+        when(users.findByEmail("admin@example.com")).thenReturn(Optional.of(
+                new User(99, "Admin User", "admin@example.com", "ADMIN", 0, "hash")));
+
+        var csrf = csrf();
+        String body = "{\"decision\":\"APPROVED\",\"note\":\"Confirmed\",\"verify\":true,\"sourceUrl\":\"https://official.example/event\"}";
+
+        mvc.perform(post("/api/admin/events/1/review")
+                .session(csrf.session())
+                .sessionAttr("SPRING_SECURITY_CONTEXT", authContext("admin@example.com", "ROLE_ADMIN"))
+                .header(csrf.header(), csrf.token())
+                .contentType("application/json")
+                .content(body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Event approved and published."));
+
+        verify(events).updateStatus(1, "PUBLISHED");
+        verify(events).updateVerification(1, true);
+        verify(reviews).create(1, 99, "APPROVED", "Confirmed");
+        verify(reviews).create(1, 99, "VERIFIED", "https://official.example/event");
+        verify(notifier).notifyStatusChange(sampleEvent, "PUBLISHED");
+    }
+
+    @Test
+    void adminCanIssueAndRevokeAuthenticatedVerifiedBadge() throws Exception {
+        var published = new Event(1, 10, "Organizer A", "Music", "Rooftop Banani", "Dhaka",
+                "Concert", "Description", "2026-11-20T18:00:00", "2026-11-20T22:00:00",
+                null, "PUBLISHED", "2026-11-12T10:00:00", "APPROVED", null, null);
+        when(events.findById(1)).thenReturn(Optional.of(published));
+        when(users.findByEmail("admin@example.com")).thenReturn(Optional.of(
+                new User(99, "Admin User", "admin@example.com", "ADMIN", 0, "hash")));
+
+        var csrf = csrf();
+        mvc.perform(post("/api/admin/events/1/verify")
+                .session(csrf.session())
+                .sessionAttr("SPRING_SECURITY_CONTEXT", authContext("admin@example.com", "ROLE_ADMIN"))
+                .header(csrf.header(), csrf.token())
+                .contentType("application/json")
+                .content("{\"verified\":true,\"sourceUrl\":\"https://organizer.example/proof\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true))
+                .andExpect(jsonPath("$.message").value("Authenticated Verified trust badge issued."));
+
+        verify(events).updateVerification(1, true);
+        verify(reviews).create(1, 99, "VERIFIED", "https://organizer.example/proof");
+
+        var csrf2 = csrf();
+        mvc.perform(post("/api/admin/events/1/verify")
+                .session(csrf2.session())
+                .sessionAttr("SPRING_SECURITY_CONTEXT", authContext("admin@example.com", "ROLE_ADMIN"))
+                .header(csrf2.header(), csrf2.token())
+                .contentType("application/json")
+                .content("{\"verified\":false}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(false));
+
+        verify(events).updateVerification(1, false);
+        verify(reviews).create(1, 99, "UNVERIFIED", "Verified trust badge revoked by admin");
+    }
+
+    @Test
+    void nonPublishedEventCannotReceiveVerifiedBadge() throws Exception {
+        var draft = new Event(1, 10, "Organizer A", "Music", "Rooftop Banani", "Dhaka",
+                "Concert", "Description", "2026-11-20T18:00:00", "2026-11-20T22:00:00",
+                null, "DRAFT", "2026-11-12T10:00:00", null, null, null);
+        when(events.findById(1)).thenReturn(Optional.of(draft));
+        when(users.findByEmail("admin@example.com")).thenReturn(Optional.of(
+                new User(99, "Admin User", "admin@example.com", "ADMIN", 0, "hash")));
+
+        var csrf = csrf();
+        mvc.perform(post("/api/admin/events/1/verify")
+                .session(csrf.session())
+                .sessionAttr("SPRING_SECURITY_CONTEXT", authContext("admin@example.com", "ROLE_ADMIN"))
+                .header(csrf.header(), csrf.token())
+                .contentType("application/json")
+                .content("{\"verified\":true}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Only published events can receive an authenticated Verified trust badge."));
+
+        verify(events, never()).updateVerification(anyInt(), anyBoolean());
+    }
+
+    @Test
+    void nonAdminCannotIssueVerifiedBadge() throws Exception {
+        var csrf = csrf();
+        mvc.perform(post("/api/admin/events/1/verify")
+                .session(csrf.session())
+                .sessionAttr("SPRING_SECURITY_CONTEXT", authContext("user@example.com", "ROLE_USER"))
+                .header(csrf.header(), csrf.token())
+                .contentType("application/json")
+                .content("{\"verified\":true}"))
+                .andExpect(status().isForbidden());
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void adminCanUpdatePublishedEventStatusAndNotifyFollowers() throws Exception {
+        var published = new Event(1, 10, "Organizer A", "Music", "Rooftop Banani", "Dhaka",
+                "Concert", "Description", "2026-11-20T18:00:00", "2026-11-20T22:00:00",
+                null, "PUBLISHED", "2026-11-12T10:00:00", "APPROVED", null, null);
+        when(events.findById(1)).thenReturn(Optional.of(published));
+        when(users.findByEmail("admin@example.com")).thenReturn(Optional.of(
+                new User(99, "Admin User", "admin@example.com", "ADMIN", 0, "hash")));
+
+        var csrf = csrf();
+        mvc.perform(post("/api/admin/events/1/status")
+                .session(csrf.session())
+                .sessionAttr("SPRING_SECURITY_CONTEXT", authContext("admin@example.com", "ROLE_ADMIN"))
+                .header(csrf.header(), csrf.token())
+                .contentType("application/json")
+                .content("{\"status\":\"CANCELLED\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("CANCELLED"));
+
+        verify(events).updateStatus(1, "CANCELLED");
+        verify(events).logChange(eq(1), eq(99), contains("PUBLISHED to CANCELLED"));
+        verify(notifier).notifyStatusChange(published, "CANCELLED");
     }
 
     private SecurityContextImpl authContext(String email, String role) {

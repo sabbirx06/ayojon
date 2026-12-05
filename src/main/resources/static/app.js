@@ -8,6 +8,7 @@ import './assets/js/event-detail.js';
 import './assets/js/saved.js';
 import { initOrganizerView } from './assets/js/organizer.js';
 import { initAdminView } from './assets/js/admin.js';
+import { initNotifications } from './assets/js/notifications.js';
 
 let activeView = '';
 let eventsScroll = 0;
@@ -166,5 +167,6 @@ window.addEventListener('hashchange', route);
 updateRoles();
 route();
 initAuth();
+initNotifications();
 initOrganizerView();
 initAdminView();

@@ -39,7 +39,8 @@ public class EventRepository {
     // FLAT-SCHEMA: venue name, area and poster come straight from the event table
     private static final String BASE_SELECT = """
             SELECT e.event_id, e.organizer_id, u.name AS organizer_name,
-                   ec.category_name, e.venue_name, e.area AS area_name,
+                   ec.category_name, e.venue_name, e.venue_address, e.area AS area_name,
+                   e.latitude, e.longitude, e.is_verified,
                    e.title, e.description,
                    e.start_time, e.end_time,
                    e.ticket_url, e.poster_url, e.status, e.created_at,
@@ -79,7 +80,11 @@ public class EventRepository {
             row.getString("created_at"),
             row.getString("latest_decision"),
             row.getString("latest_note"),
-            row.getString("poster_url"));
+            row.getString("poster_url"),
+            row.getString("venue_address"),
+            row.getObject("latitude", Double.class),
+            row.getObject("longitude", Double.class),
+            row.getBoolean("is_verified"));
 
     public List<Event> findByOrganizerId(int organizerId) {
         return jdbc.query(BASE_SELECT + " WHERE e.organizer_id = ? ORDER BY e.created_at DESC",
@@ -146,6 +151,30 @@ public class EventRepository {
 
     public void updateStatus(int eventId, String status) {
         jdbc.update("UPDATE event SET status = ? WHERE event_id = ?", status, eventId);
+    }
+
+    public void updateVerification(int eventId, boolean verified) {
+        jdbc.update("UPDATE event SET is_verified = ? WHERE event_id = ?", verified, eventId);
+    }
+
+    public void logChange(int eventId, int changedBy, String description) {
+        jdbc.update("INSERT INTO event_change_log(event_id, changed_by, change_description) VALUES(?,?,?)",
+                eventId, changedBy, description);
+    }
+
+    @Transactional
+    public void updatePublishedDetails(int eventId, int changedBy, String venueName, String venueAddress,
+                                       String areaName, double latitude, double longitude,
+                                       Timestamp startTime, Timestamp endTime, String status,
+                                       String changeDescription) {
+        int updated = jdbc.update("UPDATE event SET venue_name = ?, venue_address = ?, area = ?, " +
+                        "latitude = ?, longitude = ?, start_time = ?, end_time = ?, status = ? " +
+                        "WHERE event_id = ? AND status <> 'DRAFT'",
+                venueName, venueAddress, areaName, latitude, longitude, startTime, endTime, status, eventId);
+        if (updated == 0) {
+            throw new EventNotEditableException(eventId);
+        }
+        logChange(eventId, changedBy, changeDescription);
     }
 
     private int resolveCategory(String categoryName) {
