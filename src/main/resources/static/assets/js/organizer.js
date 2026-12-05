@@ -132,6 +132,7 @@ function populateFormForEdit(event) {
   }
   form.elements.venue.value = event.venueName || '';
   form.elements.address.value = event.venueAddress || event.venueName || '';
+  
   if (form.elements.area) form.elements.area.value = event.areaName || '';
   if (form.elements.category) form.elements.category.value = event.categoryName || 'Music';
   if (form.elements.latitude && event.latitude != null) form.elements.latitude.value = event.latitude;
@@ -202,8 +203,8 @@ export function initOrganizerView() {
         venueAddress: form.elements.address?.value?.trim() || form.elements.venue?.value?.trim(),
         areaName: form.elements.area?.value?.trim() || 'Dhaka',
         categoryName: form.elements.category?.value || 'Music',
-        latitude: parseFloat(form.elements.latitude?.value) || 23.8103,
-        longitude: parseFloat(form.elements.longitude?.value) || 90.4125,
+        latitude: parseFloat(form.elements.latitude?.value),
+        longitude: parseFloat(form.elements.longitude?.value),
         ticketUrl: form.elements.ticketUrl?.value?.trim() || null,
         posterUrl: form.elements.posterUrl?.value?.trim() || null,   // ADDED (poster)
         description: form.elements.description?.value?.trim() || ''
@@ -212,6 +213,9 @@ export function initOrganizerView() {
       if (!data.title) throw new Error('Please provide an event title.');
       if (!data.startTime || !data.endTime) throw new Error('Please select both start and end dates/times.');
       if (!data.venueName) throw new Error('Please provide a venue name.');
+      if (Number.isNaN(data.latitude) || Number.isNaN(data.longitude)) {
+        throw new Error('Please enter the venue latitude and longitude.');
+      }
 
       if (editingEventId && editingEventStatus !== 'DRAFT') {
         await api(`/api/events/${editingEventId}/details`, {

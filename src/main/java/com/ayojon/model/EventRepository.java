@@ -1,5 +1,6 @@
 package com.ayojon.model;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -200,7 +201,7 @@ public class EventRepository {
     // The poster is event.poster_url, the same column organizers write when submitting an event.
     static final String SEARCH = """
             SELECT e.event_id, e.title, c.category_name, e.area, e.venue_name, e.start_time, e.end_time,
-                   e.base_price, e.poster_url, e.is_verified
+                   e.base_price, e.poster_url, e.is_verified, e.latitude, e.longitude
             FROM event e JOIN event_category c ON c.category_id = e.category_id
             WHERE e.status = ? AND e.end_time >= (now() AT TIME ZONE 'Asia/Dhaka')""";
 
@@ -213,9 +214,39 @@ public class EventRepository {
             JOIN users u ON u.user_id = e.organizer_id
             WHERE e.event_id = ? AND e.status = ?""";
 
+    /** Haversine distance in km from (?, ?) = (lat, lng) to the event. Placeholders in order: lat, lat, lng. */
+    static final String DISTANCE_KM = "(6371 * 2 * ASIN(SQRT(LEAST(1.0, "
+            + "POWER(SIN(RADIANS(e.latitude - ?) / 2), 2) + "
+            + "COS(RADIANS(?)) * COS(RADIANS(e.latitude)) * POWER(SIN(RADIANS(e.longitude - ?) / 2), 2)))))";
+
+    static double haversineKm(double lat1, double lng1, double lat2, double lng2) {
+        double dLat = Math.toRadians(lat2 - lat1), dLng = Math.toRadians(lng2 - lng1);
+        double a = Math.pow(Math.sin(dLat / 2), 2)
+                + Math.cos(Math.toRadians(lat1)) * Math.cos(Math.toRadians(lat2)) * Math.pow(Math.sin(dLng / 2), 2);
+        return 6371 * 2 * Math.asin(Math.sqrt(Math.min(1.0, a)));
+    }        
+
     public List<EventSummary> search(EventFilter filter) {
-        Query query = searchQuery(filter);
-        return jdbc.query(query.sql(), (row, index) -> toSummary(row), query.args().toArray());
+    Query query = searchQuery(filter);
+    return jdbc.query(query.sql(), (row, index) -> toSummary(row, filter.lat(), filter.lng()),
+            query.args().toArray());
+   }
+
+    static EventSummary toSummary(ResultSet row) throws SQLException {
+    return toSummary(row, null, null);
+    }
+
+    static EventSummary toSummary(ResultSet row, Double fromLat, Double fromLng) throws SQLException {
+        BigDecimal la = row.getBigDecimal("latitude"), lo = row.getBigDecimal("longitude");
+        Double latitude = la == null ? null : la.doubleValue();
+        Double longitude = lo == null ? null : lo.doubleValue();
+        Double distance = (fromLat == null || fromLng == null || latitude == null || longitude == null) ? null
+                : Math.round(haversineKm(fromLat, fromLng, latitude, longitude) * 10) / 10.0;
+        return new EventSummary(row.getInt("event_id"), row.getString("title"), row.getString("category_name"),
+                row.getString("area"), row.getString("venue_name"),
+                row.getObject("start_time", LocalDateTime.class), row.getObject("end_time", LocalDateTime.class),
+                row.getBigDecimal("base_price"), row.getString("poster_url"), row.getBoolean("is_verified"),
+                latitude, longitude, distance);
     }
 
     /** F6: one event for the public detail page. Empty unless the event is published. */
@@ -261,18 +292,25 @@ public class EventRepository {
             sql.append("\nAND e.start_time < ?");
             args.add(filter.until().plusDays(1).atStartOfDay());
         }
+        
         if ("free".equals(filter.price())) sql.append("\nAND COALESCE(e.base_price, 0) = 0");
         if ("paid".equals(filter.price())) sql.append("\nAND e.base_price > 0");
-        sql.append("\nORDER BY e.start_time, e.event_id\nLIMIT ").append(MAX_RESULTS);
+
+        boolean nearby = filter.lat() != null && filter.lng() != null && filter.radiusKm() != null;
+        if (nearby) {
+            sql.append("\nAND e.latitude IS NOT NULL AND e.longitude IS NOT NULL AND ")
+                    .append(DISTANCE_KM).append(" <= ?");
+            args.addAll(List.of(filter.lat(), filter.lat(), filter.lng(), filter.radiusKm()));
+            // closest first
+            sql.append("\nORDER BY ").append(DISTANCE_KM)
+                    .append(", e.start_time, e.event_id\nLIMIT ").append(MAX_RESULTS);
+            args.addAll(List.of(filter.lat(), filter.lat(), filter.lng()));
+        } else {
+            sql.append("\nORDER BY e.start_time, e.event_id\nLIMIT ").append(MAX_RESULTS);
+        }
         return new Query(sql.toString(), args);
     }
-
-    static EventSummary toSummary(ResultSet row) throws SQLException {
-        return new EventSummary(row.getInt("event_id"), row.getString("title"), row.getString("category_name"),
-                row.getString("area"), row.getString("venue_name"),
-                row.getObject("start_time", LocalDateTime.class), row.getObject("end_time", LocalDateTime.class),
-                row.getBigDecimal("base_price"), row.getString("poster_url"), row.getBoolean("is_verified"));
-    }
+        
 
     static EventDetails toDetails(ResultSet row) throws SQLException {
         return new EventDetails(row.getInt("event_id"), row.getString("title"), row.getString("description"),
@@ -290,5 +328,10 @@ public class EventRepository {
 
     private static String contains(String text) {
         return "%" + escapeLike(text) + "%";
+    }
+
+    private static Double nullableDouble(ResultSet row, String column) throws SQLException {
+        BigDecimal value = row.getBigDecimal(column);
+        return value == null ? null : value.doubleValue();
     }
 }

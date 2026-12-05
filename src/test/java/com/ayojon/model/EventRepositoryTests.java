@@ -99,4 +99,20 @@ class EventRepositoryTests {
         assertTrue(EventRepository.SEARCH.contains("e.poster_url"));
         assertTrue(EventRepository.PUBLIC_DETAILS.contains("e.poster_url"));
     }
+
+    @Test
+    void nearbyAddsDistanceConditionAndSortsClosestFirst() {
+        var query = EventRepository.searchQuery(new EventFilter(null, null, null, null, null, null, 23.81, 90.41, 5));
+        assertTrue(query.sql().contains("e.latitude IS NOT NULL"));
+        assertTrue(query.sql().contains("<= ?"));
+        assertTrue(query.sql().contains("ORDER BY " + EventRepository.DISTANCE_KM));
+        assertEquals(List.of("PUBLISHED", 23.81, 23.81, 90.41, 5, 23.81, 23.81, 90.41), query.args());
+    }
+
+    @Test
+    void haversineGivesRoughlyTheRightDistance() {
+        // Banani to Dhanmondi is about 6 km
+        double km = EventRepository.haversineKm(23.7937, 90.4066, 23.7461, 90.3742);
+        assertTrue(km > 5 && km < 7);
+    }
 }

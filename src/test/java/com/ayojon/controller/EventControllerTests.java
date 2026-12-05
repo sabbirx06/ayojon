@@ -224,6 +224,35 @@ class EventControllerTests {
     }
 
     @Test
+
+    void nearbySearchPassesLocationAndDefaultsRadiusTo10() throws Exception {
+        mvc.perform(loggedIn(get("/api/events").param("lat", "23.81").param("lng", "90.41")))
+                .andExpect(status().isOk());
+        verify(events).search(new EventFilter(null, null, null, null, null, null, 23.81, 90.41, 10));
+    }
+
+    @Test
+    void badLocationIsRejected() throws Exception {
+        mvc.perform(loggedIn(get("/api/events").param("lat", "23.81")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(loggedIn(get("/api/events").param("lat", "200").param("lng", "90")))
+                .andExpect(status().isBadRequest());
+        mvc.perform(loggedIn(get("/api/events").param("lat", "23").param("lng", "90").param("radiusKm", "500")))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(events);
+    }
+
+    @Test
+    void organizerCannotSubmitOutOfRangeCoordinates() throws Exception {
+        when(users.findByEmail("org@example.com")).thenReturn(Optional.of(
+                new User(10, "Organizer", "org@example.com", "ORGANIZER", 0, "hash")));
+        mvc.perform(organizerPost("/api/events", updateBody().replace("23.7937", "123.7937")))
+                .andExpect(status().isBadRequest());
+        verify(events, never()).create(anyInt(), any(), any(), any(), any(), anyDouble(), anyDouble(),
+                any(), any(), any(), any(), any(), any());
+    }
+    
+    @Test
     void organizerCanUpdatePublishedEventTimeVenueStatusAndNotifyFollowers() throws Exception {
         when(users.findByEmail("org@example.com")).thenReturn(Optional.of(
                 new User(10, "Organizer", "org@example.com", "ORGANIZER", 0, "hash")));
@@ -269,6 +298,7 @@ class EventControllerTests {
                 .andExpect(status().isBadRequest());
         verifyNoInteractions(notifier);
     }
+
 
     // ---------------------------------------------------------------- helpers
 
@@ -326,6 +356,16 @@ class EventControllerTests {
         var response = mvc.perform(get("/api/auth/csrf").session(session)).andExpect(status().isOk()).andReturn();
         JsonNode body = JsonMapper.builder().build().readTree(response.getResponse().getContentAsString());
         return new Csrf(session, body.get("headerName").stringValue(), body.get("token").stringValue());
+    }
+
+    private MockHttpServletRequestBuilder organizerPost(String url, String body) throws Exception {
+        var csrf = csrf();
+        return post(url)
+                .session(csrf.session())
+                .sessionAttr("SPRING_SECURITY_CONTEXT", authContext("org@example.com", "ROLE_ORGANIZER"))
+                .header(csrf.header(), csrf.token())
+                .contentType("application/json")
+                .content(body);
     }
 
     private record Csrf(MockHttpSession session, String header, String token) {}
