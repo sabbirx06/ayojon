@@ -139,9 +139,10 @@ public class CollectionRepository {
         jdbc.update("DELETE FROM collection_event WHERE collection_id = ? AND event_id = ?", collectionId, eventId);
     }
 
+    // Every column EventRepository.toSummary reads, including latitude/longitude for nearby events (F1).
     static final String EVENTS_IN = """
             SELECT e.event_id, e.title, c.category_name, e.area, e.venue_name, e.start_time, e.end_time,
-                   e.base_price, e.poster_url, e.is_verified, e.status, ce.saved_at
+                   e.base_price, e.poster_url, e.is_verified, e.latitude, e.longitude, e.status, ce.saved_at
             FROM collection_event ce
             JOIN event e ON e.event_id = ce.event_id
             JOIN event_category c ON c.category_id = e.category_id
@@ -186,7 +187,7 @@ public class CollectionRepository {
     // 7-day window is measured with LOCALTIMESTAMP in that same time zone.
     static final String TRENDING = """
             SELECT e.event_id, e.title, c.category_name, e.area, e.venue_name, e.start_time, e.end_time,
-                   e.base_price, e.poster_url, e.is_verified, s.weekly_saves
+                   e.base_price, e.poster_url, e.is_verified, e.latitude, e.longitude, s.weekly_saves
             FROM (
                 SELECT ce.event_id, COUNT(DISTINCT col.user_id) AS weekly_saves
                 FROM collection_event ce

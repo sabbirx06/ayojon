@@ -25,6 +25,13 @@ class CollectionRepositoryTests {
     }
 
     @Test
+    void eventQueriesSelectTheLocationTheEventCardReads() {
+        for (String sql : new String[] {CollectionRepository.TRENDING, CollectionRepository.EVENTS_IN}) {
+            assertTrue(sql.contains("e.latitude, e.longitude"), "nearby events (F1) reads them for every card");
+        }
+    }
+
+    @Test
     void trendingBindsDaysStatusAndLimit() {
         var jdbc = mock(JdbcTemplate.class);
         new CollectionRepository(jdbc).trending(12);
