@@ -20,7 +20,7 @@ Both endpoints require a session; user identity comes from its principal, never 
 
 ### Existing dependency, not implemented here
 
-Collection/bookmark saving is Tasnia's Sprint 2 feature. This branch reads `collection` and `collection_event`; it does not implement another teammate's saving flow. On the inspected `main`, there is no collection-saving controller or wired saved-event flow. Accounts without saved data correctly receive an empty recommendations array. To demonstrate a real account's personalized picks, integrate the existing team's bookmark work and save some events first. No fake recommendation cards or production seed data were added.
+Collection/bookmark saving is Tasnia's Sprint 2 feature, supplied by PR #19. The integrated branch includes that flow plus the reviewed concurrency fixes; this feature reads its `collection` and `collection_event` records without changing the schema. Use the real ♡ buttons to save events, then reopen Discover (or wait for the automatic refresh) to see eligible same-category recommendations. Accounts without saved data correctly receive an empty array. No fake recommendation cards or production seed data were added.
 
 The separate profile analytics and monthly chart scaffolds are not part of these two assigned features.
 
@@ -39,6 +39,8 @@ H2 `2.3.232` is a test-scope dependency; the first Maven run needs network acces
 `AyojonApplicationTests` is deliberately excluded from this command because its existing `@SpringBootTest` loads the configured shared datasource. Do not run that shared-database test without authorization.
 
 Additional verification during implementation: booted the actual Spring app on loopback port 18083 using an isolated in-memory H2 fixture, authenticated a local fixture account through the real CSRF/login/session flow, verified anonymous 401s and both new endpoints over HTTP, then used Chromium to navigate Profile → Discover → recommended event detail. Verified radius interaction, rendered event link, no captured JS errors, and no horizontal overflow at 390px or desktop width. This used clearly isolated fixture data, not the shared PostgreSQL database. The existing event-detail audit-trail request uses PostgreSQL's `'epoch'::timestamp`, which H2 cannot parse; its failure in this fixture is unrelated to the new insights endpoints. The event-detail navigation/title passed, but this was not a full regression test of every feature on that page.
+
+Final integration was also exercised on a **real isolated PostgreSQL 17.12** instance on loopback port 18543, with the actual Spring app on port 18083. Real HTTP tests verified session login, bookmark → same-category recommendation, exclusion of saved/attended/expired/pending events, empty states after removing bookmarks, and personal heatmap events. Concurrent collection requests produced one success plus one conflict for duplicate creates/renames, and one success plus one rejection at the collection cap; the final count was 50. Another user's private collection returned 404. Chromium verified the real ♡ button updated recommendations automatically and the map radius worked without captured JS errors. All data in this environment is explicitly labelled QA fixture data; the shared datasource was not used for test writes.
 
 ## Demo after integration
 
