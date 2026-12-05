@@ -6,6 +6,7 @@ import './assets/js/leaderboard.js';
 import './assets/js/discover.js';
 import './assets/js/insights-wiring.js';
 import './assets/js/event-detail.js';
+import './assets/js/saved.js';
 import { initOrganizerView } from './assets/js/organizer.js';
 import { initAdminView } from './assets/js/admin.js';
 import { initNotifications } from './assets/js/notifications.js';

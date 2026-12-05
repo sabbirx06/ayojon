@@ -378,6 +378,8 @@ function render(event) {
 
   $('#event-detail-feedback').hidden = true;
   $('#event-detail-content').hidden = false;
+  // Lets the Bookmark and "Save to a collection" buttons (saved.js, F9) act on this event.
+  document.dispatchEvent(new CustomEvent('ayojon:eventshown', {detail:{event}}));
 }
 
 document.addEventListener('ayojon:sessionchange', () => {
