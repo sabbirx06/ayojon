@@ -1,5 +1,5 @@
 import { $, escapeHtml, api } from './shared.js';
-import { schedule, priceText, safeUrl } from './event-format.js';
+import { schedule, shortDate, priceText, safeUrl } from './event-format.js';
 import { hideVoucher, showVoucher } from './vouchers.js';
 
 /* --- VIEW: event detail profile (Tasnia, Sprint 1, F6) --- */
@@ -29,6 +29,13 @@ async function setupCheckIn(event) {
   btn.onclick = null;
 
   updateAttendanceCount(event.id);
+
+  // Nora, F5: nobody can check in to a cancelled event.
+  if (event.cancelled) {
+    btn.disabled = true;
+    btn.textContent = 'Event cancelled';
+    return;
+  }
 
   try {
     const status = await api(`/api/attendance/events/${event.id}/status`);
@@ -292,6 +299,27 @@ async function setupReviews(event) {
   };
 }
 
+// Nora, F5: the public history of changes to this event (newest first).
+async function loadUpdates(event) {
+  const section = $('#event-updates');
+  const list = $('#event-updates-list');
+  if (!section || !list) return;
+  section.hidden = true;
+  list.innerHTML = '';
+  try {
+    const changes = await api(`/api/events/${event.id}/changes`);
+    if (currentEvent !== event || !changes.length) return;
+    list.innerHTML = changes.map(change => `
+      <li>
+        <strong>${escapeHtml(shortDate(change.changedAt))}</strong>
+        <span>${escapeHtml(change.description)}</span>
+      </li>`).join('');
+    section.hidden = false;
+  } catch {
+    // The page works without the history; the section simply stays hidden.
+  }
+}
+
 // Only the most recent load may change the page. Leaving the page, or opening a missing or
 // invalid id, cancels the pending load, so a late response can never replace the newer screen
 // or overwrite another page's title.
@@ -330,14 +358,20 @@ function render(event) {
   $('#event-address').textContent = event.venueAddress;
   $('#event-price').innerHTML = `<strong>${escapeHtml(priceText(event.price))}</strong>`;
 
-  const ticketUrl = safeUrl(event.ticketUrl);
+  const ticketUrl = event.cancelled ? null : safeUrl(event.ticketUrl);
   $('#event-ticket-link').hidden = !ticketUrl;
   if (ticketUrl) $('#event-ticket-link').href = ticketUrl;
-  $('#event-ticket-note').textContent = ticketUrl
-    ? 'Tickets are sold on the organizer’s official page.'
-    : 'The organizer has not added a ticket link yet.';
+  $('#event-ticket-note').textContent = event.cancelled
+    ? 'This event has been cancelled.'
+    : ticketUrl
+      ? 'Tickets are sold on the organizer’s official page.'
+      : 'The organizer has not added a ticket link yet.';
+
+  const cancelledBanner = $('#event-cancelled-banner');
+  if (cancelledBanner) cancelledBanner.hidden = !event.cancelled;
 
   setupCheckIn(event);
+  loadUpdates(event);
   setupFollow(event);
   setupReviews(event);
   showVoucher();

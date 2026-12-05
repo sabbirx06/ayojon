@@ -213,6 +213,21 @@ public class EventRepository {
             JOIN event_category c ON c.category_id = e.category_id
             JOIN users u ON u.user_id = e.organizer_id
             WHERE e.event_id = ? AND e.status = ?""";
+    
+    /** An event the organizer cancelled after it was public. Admin rejections are also stored as
+    *  CANCELLED, but those were never public, so they are excluded. */
+    static final String CANCELLED_DETAILS = """
+            SELECT e.event_id, e.title, e.description, c.category_name, e.area, e.venue_name, e.venue_address,
+                   e.start_time, e.end_time, e.base_price, e.poster_url, e.ticket_url, e.is_verified,
+                   u.name AS organizer_name
+            FROM event e
+            JOIN event_category c ON c.category_id = e.category_id
+            JOIN users u ON u.user_id = e.organizer_id
+            WHERE e.event_id = ? AND e.status = 'CANCELLED'
+              AND NOT EXISTS (
+                  SELECT 1 FROM event_verification v
+                  WHERE v.event_id = e.event_id AND v.decision = 'REJECTED'
+                    AND COALESCE(v.source_url, '') NOT LIKE '[REVISION]%')""";
 
     /** Haversine distance in km from (?, ?) = (lat, lng) to the event. Placeholders in order: lat, lat, lng. */
     static final String DISTANCE_KM = "(6371 * 2 * ASIN(SQRT(LEAST(1.0, "
@@ -253,6 +268,26 @@ public class EventRepository {
     public Optional<EventDetails> findPublicById(int id) {
         return jdbc.query(PUBLIC_DETAILS, (row, index) -> toDetails(row), id, PUBLIC_STATUS)
                 .stream().findFirst();
+    }
+
+    /** A cancelled event stays viewable (with a banner), so its audit trail stays public. */
+    public Optional<EventDetails> findCancelledById(int id) {
+        return jdbc.query(CANCELLED_DETAILS, (row, index) -> toDetails(row, true), id)
+                .stream().findFirst();
+    }
+
+    /** The public audit trail, newest first. Only changes made after the admin approved the event are public. */
+    public List<EventChange> findChanges(int eventId) {
+        return jdbc.query("""
+                SELECT c.change_id, c.change_description, c.changed_at
+                FROM event_change_log c
+                WHERE c.event_id = ?
+                  AND c.changed_at > COALESCE((SELECT MAX(v.verified_at) FROM event_verification v
+                                               WHERE v.event_id = c.event_id AND v.decision = 'APPROVED'),
+                                              'epoch'::timestamp)
+                ORDER BY c.changed_at DESC, c.change_id DESC""",
+                (row, index) -> new EventChange(row.getInt("change_id"), row.getString("change_description"),
+                        row.getObject("changed_at", LocalDateTime.class)), eventId);
     }
 
     public List<EventCategory> categories() {
@@ -313,12 +348,16 @@ public class EventRepository {
         
 
     static EventDetails toDetails(ResultSet row) throws SQLException {
+        return toDetails(row, false);
+    }
+
+    static EventDetails toDetails(ResultSet row, boolean cancelled) throws SQLException {
         return new EventDetails(row.getInt("event_id"), row.getString("title"), row.getString("description"),
                 row.getString("category_name"), row.getString("area"), row.getString("venue_name"),
                 row.getString("venue_address"), row.getObject("start_time", LocalDateTime.class),
                 row.getObject("end_time", LocalDateTime.class), row.getBigDecimal("base_price"),
                 row.getString("poster_url"), row.getString("ticket_url"),
-                row.getBoolean("is_verified"), row.getString("organizer_name"));
+                row.getBoolean("is_verified"), row.getString("organizer_name"), cancelled);
     }
 
     /** Typed % and _ are matched literally instead of acting as wildcards. */
