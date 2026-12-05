@@ -8,6 +8,21 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
+import java.security.Principal;
+import java.sql.Connection;
+import java.sql.PreparedStatement;
+import java.sql.ResultSet;
+import java.util.concurrent.*;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.locks.ReentrantLock;
+import javax.sql.DataSource;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.jdbc.core.ConnectionCallback;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -24,6 +39,7 @@ import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilde
 import tools.jackson.databind.JsonNode;
 import tools.jackson.databind.json.JsonMapper;
 
+import static org.junit.jupiter.api.Assertions.*;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.*;
@@ -90,6 +106,18 @@ class CollectionControllerTests {
     }
 
     @Test
+    void createKeepsValidationAndInsertionInOneTransaction() throws Exception {
+        var method = CollectionController.class.getMethod("create", CollectionController.CollectionRequest.class,
+                java.security.Principal.class);
+        var transaction = method.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        org.junit.jupiter.api.Assertions.assertNotNull(transaction,
+                "the per-user transaction lock must survive validation until the insert commits");
+        org.junit.jupiter.api.Assertions.assertEquals(org.springframework.transaction.annotation.Propagation.REQUIRED,
+                transaction.propagation());
+        org.junit.jupiter.api.Assertions.assertFalse(transaction.readOnly());
+    }
+
+    @Test
     void createTrimsTheNameAndReturnsTheCollection() throws Exception {
         when(collections.create(ME, "Food spots", true)).thenReturn(102);
         when(collections.findOwned(ME, 102)).thenReturn(Optional.of(new EventCollection(102, "Food spots", true, false, 0)));
@@ -98,6 +126,13 @@ class CollectionControllerTests {
                 .andExpect(jsonPath("$.id").value(102))
                 .andExpect(jsonPath("$.name").value("Food spots"))
                 .andExpect(jsonPath("$.isPrivate").value(true));
+        var ordered = inOrder(collections);
+        ordered.verify(collections).lockUser(ME);
+        ordered.verify(collections).wishlistId(ME);
+        ordered.verify(collections).countByUser(ME);
+        ordered.verify(collections).nameTaken(ME, "Food spots", 0);
+        ordered.verify(collections).create(ME, "Food spots", true);
+        ordered.verify(collections).findOwned(ME, 102);
     }
 
     @Test
@@ -126,6 +161,27 @@ class CollectionControllerTests {
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("You can have at most 50 collections."));
         verify(collections, never()).create(anyInt(), any(), anyBoolean());
+    }
+
+    @Test
+    void renameHoldsTheUserLockThroughValidationAndWriting() throws Exception {
+        var method = CollectionController.class.getMethod("update", int.class,
+                CollectionController.CollectionRequest.class, java.security.Principal.class);
+        var transaction = method.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        org.junit.jupiter.api.Assertions.assertNotNull(transaction,
+                "renaming must not release the user lock before uniqueness validation and updating");
+        org.junit.jupiter.api.Assertions.assertEquals(org.springframework.transaction.annotation.Propagation.REQUIRED,
+                transaction.propagation());
+        org.junit.jupiter.api.Assertions.assertFalse(transaction.readOnly());
+        when(collections.update(ME, TRIPS, "Road trips", false)).thenReturn(true);
+        mvc.perform(withCsrf(put("/api/collections/101"), "{\"name\":\"Road trips\"}"))
+                .andExpect(status().isOk());
+        var ordered = inOrder(collections);
+        ordered.verify(collections).lockUser(ME);
+        ordered.verify(collections).findOwned(ME, TRIPS);
+        ordered.verify(collections).nameTaken(ME, "Road trips", TRIPS);
+        ordered.verify(collections).update(ME, TRIPS, "Road trips", false);
+        ordered.verify(collections).findOwned(ME, TRIPS);
     }
 
     @Test
@@ -167,6 +223,159 @@ class CollectionControllerTests {
     void deleteACustomCollection() throws Exception {
         mvc.perform(withCsrf(delete("/api/collections/101"), null)).andExpect(status().isNoContent());
         verify(collections).delete(ME, TRIPS);
+    }
+
+    @Test
+    void concurrentCreatesRecheckTheLimitAfterTheFirstTransactionCommits() throws Exception {
+        try (var race = new CollectionRace(49)) {
+            var first = race.executor.submit(() -> race.controller.create(
+                    new CollectionController.CollectionRequest("First", false), race.principal));
+            assertTrue(race.firstWrite.await(5, TimeUnit.SECONDS));
+            var second = race.executor.submit(() -> race.controller.create(
+                    new CollectionController.CollectionRequest("Second", false), race.principal));
+            assertTrue(race.secondLockAttempt.await(5, TimeUnit.SECONDS));
+            verify(race.repository, times(1)).countByUser(ME);
+            race.finishWrite.countDown();
+            assertEquals("First", first.get(5, TimeUnit.SECONDS).name());
+            var error = assertThrows(ExecutionException.class, () -> second.get(5, TimeUnit.SECONDS));
+            var rejected = assertInstanceOf(org.springframework.web.server.ResponseStatusException.class, error.getCause());
+            assertEquals(400, rejected.getStatusCode().value());
+            assertEquals(50, race.count.get());
+            verify(race.repository, times(1)).create(anyInt(), anyString(), anyBoolean());
+            verify(race.datasource, times(2)).getConnection();
+        }
+    }
+
+    @Test
+    void concurrentCreateRechecksTheNameAfterARenameCommits() throws Exception {
+        try (var race = new CollectionRace(2)) {
+            race.rows.put(TRIPS, new EventCollection(TRIPS, "Trips", false, false, 0));
+            var first = race.executor.submit(() -> race.controller.update(TRIPS,
+                    new CollectionController.CollectionRequest("Shared name", false), race.principal));
+            assertTrue(race.firstWrite.await(5, TimeUnit.SECONDS));
+            var second = race.executor.submit(() -> race.controller.create(
+                    new CollectionController.CollectionRequest("SHARED NAME", false), race.principal));
+            assertTrue(race.secondLockAttempt.await(5, TimeUnit.SECONDS));
+            verify(race.repository, never()).countByUser(ME);
+            race.finishWrite.countDown();
+            assertEquals("Shared name", first.get(5, TimeUnit.SECONDS).name());
+            var error = assertThrows(ExecutionException.class, () -> second.get(5, TimeUnit.SECONDS));
+            var rejected = assertInstanceOf(org.springframework.web.server.ResponseStatusException.class, error.getCause());
+            assertEquals(409, rejected.getStatusCode().value());
+            verify(race.repository, never()).create(anyInt(), anyString(), anyBoolean());
+            verify(race.datasource, times(2)).getConnection();
+        }
+    }
+
+    /**
+     * Real Spring transaction proxies and JdbcTemplate, with a JDBC advisory-lock double instead
+     * of a shared PostgreSQL server. Each request gets its own connection; commit/rollback releases
+     * its simulated transaction lock. Assertions cover connection binding at every check and write.
+     */
+    private final class CollectionRace implements AutoCloseable {
+        final DataSource datasource = mock(DataSource.class);
+        final CollectionRepository repository = mock(CollectionRepository.class);
+        final Map<Integer, EventCollection> rows = new ConcurrentHashMap<>();
+        final AtomicInteger count;
+        final AtomicInteger nextId = new AtomicInteger(102);
+        final AtomicInteger lockAttempts = new AtomicInteger();
+        final ReentrantLock userLock = new ReentrantLock();
+        final CountDownLatch firstWrite = new CountDownLatch(1);
+        final CountDownLatch finishWrite = new CountDownLatch(1);
+        final CountDownLatch secondLockAttempt = new CountDownLatch(1);
+        final ThreadLocal<Connection> requestConnection = new ThreadLocal<>();
+        final ExecutorService executor = Executors.newFixedThreadPool(2);
+        final Principal principal = () -> "me@example.com";
+        final JdbcTemplate jdbc = new JdbcTemplate(datasource);
+        final CollectionController controller;
+
+        CollectionRace(int initialCount) throws Exception {
+            count = new AtomicInteger(initialCount);
+            when(datasource.getConnection()).thenAnswer(invocation -> {
+                var connection = mock(Connection.class);
+                var statement = mock(PreparedStatement.class);
+                when(connection.getAutoCommit()).thenReturn(true);
+                when(connection.prepareStatement("SELECT pg_advisory_xact_lock(?, ?)" )).thenReturn(statement);
+                when(statement.executeQuery()).thenAnswer(query -> {
+                    if (lockAttempts.incrementAndGet() == 2) secondLockAttempt.countDown();
+                    userLock.lockInterruptibly();
+                    requestConnection.set(connection);
+                    return mock(ResultSet.class);
+                });
+                doAnswer(commit -> { releaseLock(); return null; }).when(connection).commit();
+                doAnswer(rollback -> { releaseLock(); return null; }).when(connection).rollback();
+                return connection;
+            });
+            var transactions = new TransactionInterceptor();
+            transactions.setTransactionManager(new DataSourceTransactionManager(datasource));
+            transactions.setTransactionAttributeSource(new AnnotationTransactionAttributeSource());
+            var lockProxy = new ProxyFactory(new CollectionRepository(jdbc));
+            lockProxy.setProxyTargetClass(true);
+            lockProxy.addAdvice(transactions);
+            var locks = (CollectionRepository) lockProxy.getProxy();
+            doAnswer(invocation -> {
+                assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+                locks.lockUser(invocation.getArgument(0));
+                return null;
+            }).when(repository).lockUser(ME);
+            when(repository.wishlistId(ME)).thenAnswer(invocation -> { assertLockedConnection(); return WISHLIST; });
+            when(repository.countByUser(ME)).thenAnswer(invocation -> { assertLockedConnection(); return count.get(); });
+            when(repository.nameTaken(eq(ME), anyString(), anyInt())).thenAnswer(invocation -> {
+                assertLockedConnection();
+                String name = invocation.getArgument(1);
+                int except = invocation.getArgument(2);
+                return rows.values().stream().anyMatch(row -> row.id() != except && row.name().equalsIgnoreCase(name));
+            });
+            when(repository.findOwned(eq(ME), anyInt())).thenAnswer(invocation -> {
+                assertLockedConnection();
+                return Optional.ofNullable(rows.get(invocation.getArgument(1)));
+            });
+            when(repository.create(eq(ME), anyString(), anyBoolean())).thenAnswer(invocation -> {
+                pauseWrite();
+                int id = nextId.getAndIncrement();
+                rows.put(id, new EventCollection(id, invocation.getArgument(1), invocation.getArgument(2), false, 0));
+                count.incrementAndGet();
+                return id;
+            });
+            when(repository.update(eq(ME), anyInt(), anyString(), anyBoolean())).thenAnswer(invocation -> {
+                pauseWrite();
+                int id = invocation.getArgument(1);
+                rows.put(id, new EventCollection(id, invocation.getArgument(2), invocation.getArgument(3), false, 0));
+                return true;
+            });
+            var proxy = new ProxyFactory(new CollectionController(repository, users));
+            proxy.setProxyTargetClass(true);
+            proxy.addAdvice(transactions);
+            controller = (CollectionController) proxy.getProxy();
+        }
+
+        private void assertLockedConnection() {
+            assertTrue(TransactionSynchronizationManager.isActualTransactionActive());
+            assertTrue(userLock.isHeldByCurrentThread(), "validation/write must run while holding the user lock");
+            jdbc.execute((ConnectionCallback<Void>) connection -> {
+                assertSame(requestConnection.get(), org.springframework.jdbc.datasource.DataSourceUtils.getTargetConnection(connection),
+                        "the lock and write must share the transaction connection");
+                return null;
+            });
+        }
+
+        private void pauseWrite() throws InterruptedException {
+            assertLockedConnection();
+            firstWrite.countDown();
+            assertTrue(finishWrite.await(5, TimeUnit.SECONDS), "the test must release the first writer");
+        }
+
+        private void releaseLock() {
+            if (userLock.isHeldByCurrentThread()) userLock.unlock();
+            requestConnection.remove();
+        }
+
+        @Override
+        public void close() throws InterruptedException {
+            finishWrite.countDown();
+            executor.shutdownNow();
+            assertTrue(executor.awaitTermination(5, TimeUnit.SECONDS));
+        }
     }
 
     // ---------------------------------------------------------------- viewing

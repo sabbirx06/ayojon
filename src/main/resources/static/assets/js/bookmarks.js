@@ -8,7 +8,11 @@ export function createBookmarks({request = api, getUser, notify = toast, root = 
   let saved = new Map();      // eventId -> Set of collection ids
   let collections = [];       // the user's collections, wishlist first
   let wishlistId = null;
-  let epoch = 0;              // a newer refresh or a logout makes older responses stale
+  let epoch = 0;              // changes only when the account is reset
+  let accountId = getUser()?.id ?? null;
+  let refreshId = 0;
+  let mutationVersion = 0;
+  let writes = 0;
   const pending = new Set();  // events whose ♡ request is still running
 
   const wishlistHas = id => wishlistId !== null && Boolean(saved.get(Number(id))?.has(wishlistId));
@@ -20,6 +24,10 @@ export function createBookmarks({request = api, getUser, notify = toast, root = 
 
   function reset() {
     epoch++;
+    refreshId++;
+    mutationVersion++;
+    writes = 0;
+    accountId = getUser()?.id ?? null;
     saved = new Map();
     collections = [];
     wishlistId = null;
@@ -27,12 +35,19 @@ export function createBookmarks({request = api, getUser, notify = toast, root = 
     changed();
   }
 
+  function syncAccount() {
+    if ((getUser()?.id ?? null) !== accountId) reset();
+  }
+
   async function refresh() {
-    const token = ++epoch;
+    syncAccount();
     if (!getUser()) { reset(); return; }
+    // Never replace optimistic writes with a snapshot taken before they commit.
+    if (writes) return;
+    const token = epoch, requestId = ++refreshId, revision = mutationVersion;
     try {
       const [list, refs] = await Promise.all([request('/api/collections'), request('/api/collections/saved-events')]);
-      if (token !== epoch) return;
+      if (token !== epoch || requestId !== refreshId || revision !== mutationVersion || writes) return;
       collections = list;
       wishlistId = list.find(collection => collection.wishlist)?.id ?? null;
       saved = new Map(refs.map(ref => [ref.eventId, new Set(ref.collectionIds)]));
@@ -53,34 +68,42 @@ export function createBookmarks({request = api, getUser, notify = toast, root = 
 
   /** ♡ on a card or the detail page: add to or remove from the wishlist. */
   async function toggle(eventId) {
+    syncAccount();
     const id = Number(eventId);
     if (!getUser() || pending.has(id)) return;
     const on = !wishlistHas(id);
     const token = epoch;
+    writes++; mutationVersion++;
     pending.add(id);
     if (wishlistId !== null) setLocal(id, wishlistId, on);
     changed();
     try {
       await request(`/api/collections/wishlist/events/${id}`, {method:on ? 'PUT' : 'DELETE'});
-      if (token === epoch && wishlistId === null) await refresh(); // first save created the wishlist
     } catch (error) {
       if (token !== epoch) return;
       if (wishlistId !== null) setLocal(id, wishlistId, !on);
       notify(error.message || 'Your wishlist could not be updated. Please try again.');
     } finally {
-      pending.delete(id);
-      if (token === epoch) changed();
+      if (token === epoch) {
+        writes--; mutationVersion++;
+        pending.delete(id);
+        changed();
+        if (wishlistId === null && !writes) await refresh();
+      }
     }
   }
 
   /** The collection picker: put an event in, or take it out of, one collection. */
   async function setInCollection(eventId, collectionId, on) {
+    syncAccount();
+    if (!getUser()) return false;
     const token = epoch;
+    writes++; mutationVersion++;
     setLocal(eventId, collectionId, on);
     changed();
     try {
       await request(`/api/collections/${collectionId}/events/${Number(eventId)}`, {method:on ? 'PUT' : 'DELETE'});
-      return true;
+      return token === epoch;
     } catch (error) {
       if (token === epoch) {
         setLocal(eventId, collectionId, !on);
@@ -88,6 +111,11 @@ export function createBookmarks({request = api, getUser, notify = toast, root = 
         notify(error.message || 'The collection could not be updated. Please try again.');
       }
       return false;
+    } finally {
+      if (token === epoch) {
+        writes--; mutationVersion++; changed();
+        if (wishlistId === null && !writes) await refresh();
+      }
     }
   }
 

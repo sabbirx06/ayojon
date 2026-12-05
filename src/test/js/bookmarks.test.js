@@ -95,6 +95,73 @@ test('putting an event in a collection that fails is undone', async () => {
   assert.deepEqual(notes, ['This collection could not be found.']);
 });
 
+test('refresh during a pending save preserves optimistic state and the button becomes usable', async () => {
+  const {store,setHandler,$}=setup({saved:[]}); await store.refresh();
+  const save=later();
+  setHandler((path,options)=>options?.method==='PUT'?save.promise:path==='/api/collections'?store.collections:[]);
+  const pending=store.toggle(4);
+  await store.refresh();
+  save.resolve(null);await pending;
+  assert.equal(store.isBookmarked(4),true);
+  assert.equal($('[data-bookmark="4"]').disabled,false);
+});
+
+test('an older refresh cannot overwrite a save that completed while it was loading', async () => {
+  const {store,setHandler}=setup({saved:[]}); await store.refresh();
+  const refs=later();
+  setHandler((path,options)=>options?.method==='PUT'?null:path==='/api/collections'?store.collections:refs.promise);
+  const refreshing=store.refresh();
+  await store.toggle(4);
+  refs.resolve([]);await refreshing;
+  assert.equal(store.isBookmarked(4),true);
+});
+
+test('completion from an old session cannot clear the new sessions pending save', async () => {
+  const {store,state,setHandler,$}=setup({saved:[]}); await store.refresh();
+  const old=later(),current=later(); let writes=0;
+  const list=store.collections;
+  setHandler((path,options)=>options?.method==='PUT'?(++writes===1?old.promise:current.promise):path==='/api/collections'?list:[]);
+  const previous=store.toggle(4);
+  state.user={id:8}; await store.refresh();
+  const next=store.toggle(4);
+  old.resolve(null);await previous;
+  assert.equal($('[data-bookmark="4"]').disabled,true);
+  current.resolve(null);await next;
+  assert.equal($('[data-bookmark="4"]').disabled,false);
+  assert.equal(store.isBookmarked(4),true);
+});
+
+test('first save reconciles the wishlist created by the server', async () => {
+  const {store,setHandler}=setup({saved:[]});
+  setHandler((path,options)=>options?.method==='PUT'?null:path==='/api/collections'?
+    [{id:100,name:'Wishlist',wishlist:true,eventCount:1}]:[{eventId:4,collectionIds:[100]}]);
+  await store.toggle(4);
+  assert.equal(store.wishlistId,100);
+  assert.equal(store.isBookmarked(4),true);
+});
+
+test('refresh cannot overwrite a pending custom-collection edit', async () => {
+  const {store,setHandler}=setup({saved:[]});await store.refresh();
+  const write=later();
+  setHandler((path,options)=>options?.method==='PUT'?write.promise:path==='/api/collections'?store.collections:[]);
+  const pending=store.setInCollection(4,101,true);
+  await store.refresh();write.resolve(null);await pending;
+  assert.deepEqual(store.collectionsFor(4),[101]);
+});
+
+test('the last custom-collection write reconciles an overlapping first wishlist save', async () => {
+  const {store,setHandler}=setup({saved:[]});
+  const wishlist=later(),custom=later();
+  setHandler((path,options)=>options?.method==='PUT'?(path.includes('/wishlist/')?wishlist.promise:custom.promise):
+    path==='/api/collections'?[{id:100,name:'Wishlist',wishlist:true,eventCount:1},{id:101,name:'Trips',wishlist:false,eventCount:1}]:
+    [{eventId:1,collectionIds:[100]},{eventId:2,collectionIds:[101]}]);
+  const saving=store.toggle(1),editing=store.setInCollection(2,101,true);
+  wishlist.resolve(null);await saving;
+  custom.resolve(null);await editing;
+  assert.equal(store.wishlistId,100);
+  assert.equal(store.isBookmarked(1),true);
+});
+
 test('changes are announced so other parts of the page can update', async () => {
   const {store} = setup();
   let changes = 0;

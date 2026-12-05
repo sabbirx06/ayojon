@@ -14,6 +14,49 @@ import static org.mockito.Mockito.*;
 
 class CollectionRepositoryTests {
     @Test
+    void userLockRequiresTheCallersTransactionAndSharesTheWishlistKey() throws Exception {
+        var method = assertDoesNotThrow(() -> CollectionRepository.class.getMethod("lockUser", int.class),
+                "custom collections and wishlists must use the same per-user transaction lock");
+        var transaction = method.getAnnotation(org.springframework.transaction.annotation.Transactional.class);
+        assertNotNull(transaction);
+        assertEquals(org.springframework.transaction.annotation.Propagation.MANDATORY, transaction.propagation(),
+                "a standalone lock transaction would release the lock before validation and writing");
+        var jdbc = mock(JdbcTemplate.class);
+        method.invoke(new CollectionRepository(jdbc), 7);
+        verify(jdbc).query(eq("SELECT pg_advisory_xact_lock(?, ?)"), any(org.springframework.jdbc.core.ResultSetExtractor.class),
+                eq(CollectionRepository.WISHLIST_LOCK), eq(7));
+    }
+
+    @Test
+    void externalUserLockCannotStartAndImmediatelyEndItsOwnTransaction() {
+        var datasource = mock(javax.sql.DataSource.class);
+        var jdbc = mock(JdbcTemplate.class);
+        var transactions = new org.springframework.transaction.interceptor.TransactionInterceptor();
+        transactions.setTransactionManager(new org.springframework.jdbc.datasource.DataSourceTransactionManager(datasource));
+        transactions.setTransactionAttributeSource(
+                new org.springframework.transaction.annotation.AnnotationTransactionAttributeSource());
+        var proxy = new org.springframework.aop.framework.ProxyFactory(new CollectionRepository(jdbc));
+        proxy.setProxyTargetClass(true);
+        proxy.addAdvice(transactions);
+        var repository = (CollectionRepository) proxy.getProxy();
+        assertThrows(org.springframework.transaction.IllegalTransactionStateException.class, () -> repository.lockUser(7));
+        verifyNoInteractions(jdbc, datasource);
+    }
+
+    @Test
+    void wishlistLocksBeforeLookingUpOrCreatingItsCollection() {
+        var jdbc = mock(JdbcTemplate.class);
+        when(jdbc.queryForObject(anyString(), eq(Integer.class), eq(7), eq("Wishlist"))).thenReturn(100);
+        assertEquals(100, new CollectionRepository(jdbc).wishlistId(7));
+        var ordered = inOrder(jdbc);
+        ordered.verify(jdbc).query(eq("SELECT pg_advisory_xact_lock(?, ?)"), any(org.springframework.jdbc.core.ResultSetExtractor.class),
+                eq(CollectionRepository.WISHLIST_LOCK), eq(7));
+        ordered.verify(jdbc).query(eq(CollectionRepository.FIND_WISHLIST),
+                any(org.springframework.jdbc.core.RowMapper.class), eq(7), eq("Wishlist"));
+        ordered.verify(jdbc).queryForObject(anyString(), eq(Integer.class), eq(7), eq("Wishlist"));
+    }
+
+    @Test
     void trendingCountsDistinctUsersInTheLast7DaysOfUpcomingPublishedEvents() {
         String sql = CollectionRepository.TRENDING;
         assertTrue(sql.contains("COUNT(DISTINCT col.user_id) AS weekly_saves"), "one person saving twice counts once");
