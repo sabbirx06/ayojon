@@ -39,6 +39,7 @@ class EventControllerTests {
     @Autowired MockMvc mvc;
     @MockitoBean EventRepository events;
     @MockitoBean UserRepository users;
+    @MockitoBean EventChangeNotifier notifier;
 
     // ---------------------------------------------------------------- discovery (F5, F6)
 
@@ -223,6 +224,7 @@ class EventControllerTests {
     }
 
     @Test
+
     void nearbySearchPassesLocationAndDefaultsRadiusTo10() throws Exception {
         mvc.perform(loggedIn(get("/api/events").param("lat", "23.81").param("lng", "90.41")))
                 .andExpect(status().isOk());
@@ -250,6 +252,54 @@ class EventControllerTests {
                 any(), any(), any(), any(), any(), any());
     }
     
+    @Test
+    void organizerCanUpdatePublishedEventTimeVenueStatusAndNotifyFollowers() throws Exception {
+        when(users.findByEmail("org@example.com")).thenReturn(Optional.of(
+                new User(10, "Organizer", "org@example.com", "ORGANIZER", 0, "hash")));
+        var published = new Event(1, 10, "Organizer", "Music", "Banani Park", "Dhaka",
+                "Summer Fest", "Fun festival", "2026-11-20T18:00:00", "2026-11-20T22:00:00",
+                null, "PUBLISHED", "2026-11-12T10:00:00", "APPROVED", null, null,
+                "Road 11, Banani", 23.7937, 90.4066, true);
+        when(events.findById(1)).thenReturn(Optional.of(published));
+
+        String body = """
+                {
+                    "startTime": "2026-11-21T19:00",
+                    "endTime": "2026-11-21T23:00",
+                    "venueName": "Gulshan Grounds",
+                    "venueAddress": "Road 113, Gulshan",
+                    "areaName": "Gulshan",
+                    "latitude": 23.7925,
+                    "longitude": 90.4078,
+                    "status": "PUBLISHED"
+                }
+                """;
+
+        mvc.perform(organizerPut("/api/events/1/details", body))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.status").value("PUBLISHED"));
+
+        verify(events).updatePublishedDetails(eq(1), eq(10), eq("Gulshan Grounds"), eq("Road 113, Gulshan"),
+                eq("Gulshan"), eq(23.7925), eq(90.4078), any(Timestamp.class), any(Timestamp.class),
+                eq("PUBLISHED"), anyString());
+        verify(notifier).notifyIfChanged(eq(published),
+                eq(LocalDateTime.of(2026, 11, 21, 19, 0)),
+                eq(LocalDateTime.of(2026, 11, 21, 23, 0)),
+                eq("Gulshan Grounds"), eq("Road 113, Gulshan"), eq("Gulshan"), eq("PUBLISHED"));
+    }
+
+    @Test
+    void organizerCannotUpdateDraftViaLiveDetailsEndpoint() throws Exception {
+        when(users.findByEmail("org@example.com")).thenReturn(Optional.of(
+                new User(10, "Organizer", "org@example.com", "ORGANIZER", 0, "hash")));
+        when(events.findById(1)).thenReturn(Optional.of(organizerEvent("DRAFT", null, null)));
+
+        mvc.perform(organizerPut("/api/events/1/details", updateBody()))
+                .andExpect(status().isBadRequest());
+        verifyNoInteractions(notifier);
+    }
+
+
     // ---------------------------------------------------------------- helpers
 
     private EventSummary summary() {

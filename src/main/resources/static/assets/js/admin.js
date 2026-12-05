@@ -123,11 +123,12 @@ export async function loadAllOrganizerEvents() {
         statusTag = `<span class="status-badge status-pending">⏳ Pending Review</span>`;
       }
 
+      const verifiedTag = event.verified ? '<span class="trust-badge" style="margin-left:6px;">✧ Verified</span>' : '';
       return `
         <tr>
           <td>
             <div class="table-event-cell">
-              <strong>${escapeHtml(event.title)}</strong>
+              <strong>${escapeHtml(event.title)} ${verifiedTag}</strong>
               <small class="muted">${escapeHtml(event.categoryName || '')} · ⌖ ${escapeHtml(event.venueName || '')}</small>
             </div>
           </td>
@@ -296,6 +297,8 @@ export async function openReviewModal(event) {
   if (!modal) return;
 
   $('#modal-event-title').textContent = event.title || 'Untitled Event';
+  const modalVerified = $('#modal-event-verified-badge');
+  if (modalVerified) modalVerified.hidden = !event.verified;
   $('#modal-event-organizer').textContent = event.organizerName || 'Unknown';
   $('#modal-event-category').textContent = event.categoryName || 'General';
   $('#modal-event-venue').textContent = event.venueName ? `${event.venueName} (${event.areaName || ''})` : 'TBD';
@@ -342,7 +345,50 @@ export async function openReviewModal(event) {
   if (actionForm) actionForm.reset();
   $('#review-note-container').hidden = true;
   $('#btn-confirm-action').hidden = true;
-  $('#review-action-selection').hidden = false;
+
+  const isDraft = event.status === 'DRAFT';
+  $('#review-action-selection').hidden = !isDraft;
+  const publishedActions = $('#admin-published-actions');
+  if (publishedActions) {
+    publishedActions.hidden = isDraft;
+    if (!isDraft) {
+      const verifyBtn = $('#btn-toggle-verified');
+      const verifyText = $('#admin-verified-status-text');
+      const verifySource = $('#admin-verify-source');
+      if (verifySource) verifySource.value = '';
+      if (event.verified) {
+        if (verifyText) verifyText.textContent = 'This event currently holds an authenticated Verified trust badge.';
+        if (verifyBtn) {
+          verifyBtn.textContent = 'Revoke Verified Badge';
+          verifyBtn.className = 'btn btn-sm btn-outline btn-danger-outline';
+          verifyBtn.disabled = false;
+        }
+      } else {
+        const canVerify = event.status === 'PUBLISHED';
+        if (verifyText) verifyText.textContent = canVerify
+          ? 'Not verified yet. Issue an authenticated Verified trust badge after confirming details.'
+          : 'Only PUBLISHED events can receive a Verified trust badge.';
+        if (verifyBtn) {
+          verifyBtn.textContent = '✧ Issue Verified Badge';
+          verifyBtn.className = 'btn btn-sm btn-primary';
+          verifyBtn.disabled = !canVerify;
+        }
+      }
+      if ($('#admin-edit-start')) $('#admin-edit-start').value = event.startTime ? event.startTime.replace(' ', 'T').slice(0, 16) : '';
+      if ($('#admin-edit-end')) $('#admin-edit-end').value = event.endTime ? event.endTime.replace(' ', 'T').slice(0, 16) : '';
+      if ($('#admin-edit-venue')) $('#admin-edit-venue').value = event.venueName || '';
+      if ($('#admin-edit-area')) $('#admin-edit-area').value = event.areaName || '';
+      if ($('#admin-edit-address')) $('#admin-edit-address').value = event.venueAddress || event.venueName || '';
+      if ($('#admin-edit-status')) $('#admin-edit-status').value = event.status || 'PUBLISHED';
+    }
+  }
+  const approveCheckbox = $('#approve-with-verified-badge');
+  const approveSource = $('#approve-verify-source');
+  if (approveCheckbox) approveCheckbox.checked = false;
+  if (approveSource) {
+    approveSource.value = '';
+    approveSource.hidden = true;
+  }
 
   modal.showModal();
 }
@@ -376,23 +422,80 @@ export function initAdminView() {
 
   let selectedDecision = null;
 
+  $('#approve-with-verified-badge')?.addEventListener('change', e => {
+    const sourceInput = $('#approve-verify-source');
+    if (sourceInput) sourceInput.hidden = !e.target.checked;
+  });
+
   $('#btn-approve-event')?.addEventListener('click', async () => {
     if (!currentReviewEvent) return;
     if (!confirm(`Are you sure you want to APPROVE "${currentReviewEvent.title}" and publish it?`)) return;
+
+    const verify = Boolean($('#approve-with-verified-badge')?.checked);
+    const sourceUrl = $('#approve-verify-source')?.value?.trim() || null;
 
     try {
       await api(`/api/admin/events/${currentReviewEvent.eventId}/review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision: 'APPROVED', note: 'Approved by admin' })
+        body: JSON.stringify({ decision: 'APPROVED', note: 'Approved by admin', verify, sourceUrl })
       });
-      toast(`Event "${currentReviewEvent.title}" has been approved and published!`);
+      toast(verify
+        ? `Event "${currentReviewEvent.title}" approved, published, and Verified badge issued!`
+        : `Event "${currentReviewEvent.title}" has been approved and published!`);
       modal.close();
       await loadDashboardStats();
       await loadPendingApprovals();
       await loadAllOrganizerEvents();
     } catch (err) {
       toast(err.message || 'Could not approve event.');
+    }
+  });
+
+  $('#btn-toggle-verified')?.addEventListener('click', async () => {
+    if (!currentReviewEvent) return;
+    const nextVerified = !currentReviewEvent.verified;
+    const sourceUrl = $('#admin-verify-source')?.value?.trim() || null;
+    try {
+      const res = await api(`/api/admin/events/${currentReviewEvent.eventId}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ verified: nextVerified, sourceUrl })
+      });
+      toast(res?.message || (nextVerified ? 'Verified badge issued.' : 'Verified badge revoked.'));
+      currentReviewEvent = { ...currentReviewEvent, verified: Boolean(res?.verified) };
+      await openReviewModal(currentReviewEvent);
+      await loadAllOrganizerEvents();
+      await loadDashboardStats();
+    } catch (err) {
+      toast(err.message || 'Could not update Verified trust badge.');
+    }
+  });
+
+  $('#btn-admin-save-details')?.addEventListener('click', async () => {
+    if (!currentReviewEvent) return;
+    try {
+      const payload = {
+        startTime: $('#admin-edit-start')?.value,
+        endTime: $('#admin-edit-end')?.value,
+        venueName: $('#admin-edit-venue')?.value?.trim(),
+        venueAddress: $('#admin-edit-address')?.value?.trim(),
+        areaName: $('#admin-edit-area')?.value?.trim(),
+        latitude: currentReviewEvent.latitude ?? 23.8103,
+        longitude: currentReviewEvent.longitude ?? 90.4125,
+        status: $('#admin-edit-status')?.value
+      };
+      const res = await api(`/api/admin/events/${currentReviewEvent.eventId}/details`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload)
+      });
+      toast(res?.message || 'Event updated and followers notified.');
+      modal.close();
+      await loadAllOrganizerEvents();
+      await loadDashboardStats();
+    } catch (err) {
+      toast(err.message || 'Could not update event details.');
     }
   });
 

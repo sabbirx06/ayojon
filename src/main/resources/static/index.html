@@ -57,7 +57,7 @@
           <a href="#landing?section=for-organizers">For organizers</a>
         </nav>
         <div class="header-utilities">
-          <button class="notification-button btn-icon" data-dialog="notifications-modal" aria-label="Notifications, preview" data-session-only hidden>
+          <button class="notification-button btn-icon" data-dialog="notifications-modal" aria-label="Notifications" data-session-only hidden>
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
               <path d="M18 8a6 6 0 0 0-12 0c0 7-3 7-3 9h18c0-2-3-2-3-9Z"/>
               <path d="M10 21h4"/>
@@ -341,6 +341,9 @@
                 <button id="event-check-in" class="btn btn-outline full-width" type="button" disabled>✔ Check In to Event</button>
                 <p id="event-check-in-feedback" class="muted small" role="status" aria-live="polite"></p>
                 <p id="event-attendance-count" class="muted small"></p>
+                <button id="event-follow-btn" class="btn btn-outline full-width" type="button" disabled>🔔 Follow Event Updates</button>
+                <p id="event-follow-feedback" class="muted small" role="status" aria-live="polite"></p>
+                <p id="event-follower-count" class="muted small"></p>
                 <div class="sidebar-actions">
                   <button disabled>♡ Bookmark</button>
                   <button disabled>+ Add to Plan</button>
@@ -360,39 +363,42 @@
           <section id="event-reviews-container" class="card content-section" aria-labelledby="reviews-title">
             <div class="section-heading">
               <h2 id="reviews-title">Reviews</h2>
-              <span class="muted">Ratings not available yet</span>
+              <span id="reviews-summary-count" class="muted">No reviews yet</span>
             </div>
             <div class="reviews-layout">
-              <div id="ratings-breakdown" class="ratings-breakdown" aria-label="Rating breakdown placeholder">
-                <strong>— ☆</strong>
-                <p>No review data connected.</p>
-                <div class="rating-bars" aria-hidden="true">
-                  <span>5 ━━━━━━━━━</span>
-                  <span>4 ━━━━━━━━━</span>
-                  <span>3 ━━━━━━━━━</span>
-                  <span>2 ━━━━━━━━━</span>
-                  <span>1 ━━━━━━━━━</span>
+              <div id="ratings-breakdown" class="ratings-breakdown" aria-label="Rating breakdown">
+                <strong id="rating-average">— ☆</strong>
+                <p id="rating-summary-text">No reviews yet.</p>
+                <div id="rating-bars" class="rating-bars">
+                  <div class="rating-bar-row"><span>5 ★</span><div class="rating-bar-track"><div class="rating-bar-fill" style="width:0%"></div></div><span class="muted small">0</span></div>
+                  <div class="rating-bar-row"><span>4 ★</span><div class="rating-bar-track"><div class="rating-bar-fill" style="width:0%"></div></div><span class="muted small">0</span></div>
+                  <div class="rating-bar-row"><span>3 ★</span><div class="rating-bar-track"><div class="rating-bar-fill" style="width:0%"></div></div><span class="muted small">0</span></div>
+                  <div class="rating-bar-row"><span>2 ★</span><div class="rating-bar-track"><div class="rating-bar-fill" style="width:0%"></div></div><span class="muted small">0</span></div>
+                  <div class="rating-bar-row"><span>1 ★</span><div class="rating-bar-track"><div class="rating-bar-fill" style="width:0%"></div></div><span class="muted small">0</span></div>
                 </div>
               </div>
               <form id="review-form">
-                <fieldset disabled>
-                  <legend>Share your experience · Coming soon</legend>
-                  <label>Your rating<select name="rating">
+                <fieldset id="review-fieldset" disabled>
+                  <legend id="review-form-legend">Check in to this event to share a rating and review</legend>
+                  <label>Your rating
+                    <select name="rating" required>
                       <option value="">Choose a rating</option>
-                      <option>5 stars</option>
-                      <option>4 stars</option>
-                      <option>3 stars</option>
-                      <option>2 stars</option>
-                      <option>1 star</option>
+                      <option value="5">5 — Exceptional</option>
+                      <option value="4">4 — Great</option>
+                      <option value="3">3 — Good</option>
+                      <option value="2">2 — Fair</option>
+                      <option value="1">1 — Poor</option>
                     </select>
                   </label>
-                  <label>Your review<textarea name="review" rows="3" placeholder="What made it memorable?">
-                    </textarea>
+                  <label>Brief written review (max 500 characters)
+                    <textarea name="review" rows="3" maxlength="500" required placeholder="What made it memorable?"></textarea>
                   </label>
-                  <button class="btn btn-outline" type="submit">Submit review</button>
+                  <p id="review-feedback" class="muted small" role="status" aria-live="polite"></p>
+                  <button id="review-submit-btn" class="btn btn-outline" type="submit">Publish review</button>
                 </fieldset>
               </form>
             </div>
+            <div id="event-reviews-list" class="reviews-list" aria-live="polite"></div>
           </section>
           <button class="text-link report-link" data-dialog="dispute-modal">Report listing / flag spam</button>
         </div>
@@ -660,6 +666,13 @@
                 </label>
                 <label>About the experience<textarea rows="4" name="description" placeholder="Tell attendees what to expect..."></textarea>
                 </label>
+                <label id="organizer-status-field" hidden>Event status
+                  <select name="status">
+                    <option value="PUBLISHED">Published</option>
+                    <option value="COMPLETED">Completed</option>
+                    <option value="CANCELLED">Cancelled</option>
+                  </select>
+                </label>
                 <button class="btn btn-primary" id="event-submit-button" type="submit">Submit for approval ↗</button>
               </fieldset>
             </form>
@@ -901,21 +914,41 @@
         </fieldset>
       </form>
     </dialog>
-    <dialog id="notifications-modal" aria-labelledby="notifications-title">
+    <dialog id="notifications-modal" class="modal-lg" aria-labelledby="notifications-title">
       <div class="dialog-heading">
-        <h2 id="notifications-title">Notifications</h2>
-        <button class="btn-icon" data-close-dialog aria-label="Close notifications">×</button>
+        <div>
+          <h2 id="notifications-title">Notifications</h2>
+          <p id="notifications-live-status" class="muted small" style="margin:2px 0 0;">Connecting live updates…</p>
+        </div>
+        <div class="action-buttons-row" style="margin:0;">
+          <button type="button" id="mark-all-notifications-read" class="btn btn-sm btn-outline" hidden>Mark all read</button>
+          <button class="btn-icon" data-close-dialog aria-label="Close notifications">×</button>
+        </div>
       </div>
-      <div id="notification-list" class="empty-state">
-        <span aria-hidden="true">♧</span>
-        <p>Event updates and reminders will appear here when notifications are connected.</p>
+      <div class="tabs" role="tablist" aria-label="Notification center" style="margin:16px 0;">
+        <button id="notifications-alerts-tab" role="tab" aria-controls="notifications-alerts-panel" aria-selected="true" tabindex="0">Alerts</button>
+        <button id="notifications-following-tab" role="tab" aria-controls="notifications-following-panel" aria-selected="false" tabindex="-1">Following</button>
       </div>
+      <section id="notifications-alerts-panel" role="tabpanel" aria-labelledby="notifications-alerts-tab">
+        <div id="notification-list" class="empty-state">
+          <span aria-hidden="true">♧</span>
+          <p>Follow events to receive real-time alerts whenever time, venue, or status details change.</p>
+        </div>
+      </section>
+      <section id="notifications-following-panel" role="tabpanel" aria-labelledby="notifications-following-tab" hidden>
+        <div id="followed-events-list" class="empty-state">
+          <p>You are not following any events yet.</p>
+        </div>
+      </section>
     </dialog>
     <dialog id="admin-review-modal" class="modal-lg" aria-labelledby="modal-event-title">
       <div class="dialog-heading">
         <div>
           <span class="eyebrow" id="modal-event-category">Category</span>
-          <h2 id="modal-event-title" style="margin:0;">Event Review</h2>
+          <div class="modal-title-row">
+            <h2 id="modal-event-title" style="margin:0;">Event Review</h2>
+            <span id="modal-event-verified-badge" class="trust-badge" hidden>✧ Verified</span>
+          </div>
         </div>
         <button class="btn-icon" data-close-dialog aria-label="Close review dialog">×</button>
       </div>
@@ -947,10 +980,52 @@
         <div class="review-actions-panel">
           <div id="review-action-selection">
             <span class="field-label">ADMIN REVIEW DECISION</span>
+            <div class="admin-verify-on-approve">
+              <label class="checkbox-label">
+                <input type="checkbox" id="approve-with-verified-badge">
+                <span>Also issue authenticated ✧ Verified trust badge on approval</span>
+              </label>
+              <input type="text" id="approve-verify-source" placeholder="Optional verification source URL or proof note" maxlength="500" hidden>
+            </div>
             <div class="admin-button-group">
               <button type="button" class="btn btn-primary" id="btn-approve-event">✓ Approve & Publish</button>
               <button type="button" class="btn btn-outline" id="btn-request-revision">⚠ Request Revision</button>
               <button type="button" class="btn btn-outline btn-danger-outline" id="btn-reject-event">✕ Reject Event</button>
+            </div>
+          </div>
+          <div id="admin-published-actions" hidden>
+            <div class="admin-control-block">
+              <span class="field-label">AUTHENTICATED TRUST BADGE</span>
+              <p id="admin-verified-status-text" class="muted small" style="margin:4px 0 8px;"></p>
+              <div class="admin-verify-controls">
+                <input type="text" id="admin-verify-source" placeholder="Verification source URL or proof note (optional)" maxlength="500">
+                <button type="button" class="btn btn-sm btn-primary" id="btn-toggle-verified">✧ Issue Verified Badge</button>
+              </div>
+            </div>
+            <hr class="divider">
+            <div class="admin-control-block">
+              <span class="field-label">LIVE STATUS &amp; DETAILS (NOTIFIES FOLLOWERS)</span>
+              <div class="form-grid" style="margin-top:8px;">
+                <label>Start date &amp; time<input type="datetime-local" id="admin-edit-start"></label>
+                <label>End date &amp; time<input type="datetime-local" id="admin-edit-end"></label>
+              </div>
+              <div class="form-grid" style="margin-top:8px;">
+                <label>Venue name<input type="text" id="admin-edit-venue"></label>
+                <label>Area<input type="text" id="admin-edit-area"></label>
+              </div>
+              <div class="form-grid" style="margin-top:8px;">
+                <label>Venue address<input type="text" id="admin-edit-address"></label>
+                <label>Status
+                  <select id="admin-edit-status">
+                    <option value="PUBLISHED">PUBLISHED</option>
+                    <option value="COMPLETED">COMPLETED</option>
+                    <option value="CANCELLED">CANCELLED</option>
+                  </select>
+                </label>
+              </div>
+              <div class="action-buttons-row">
+                <button type="button" class="btn btn-sm btn-outline" id="btn-admin-save-details">Update &amp; Notify Followers</button>
+              </div>
             </div>
           </div>
           <form id="modal-review-form">

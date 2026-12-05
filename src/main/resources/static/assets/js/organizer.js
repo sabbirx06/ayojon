@@ -2,6 +2,7 @@ import { $, $$, escapeHtml, toast, api } from './shared.js';
 import { currentUser } from './auth.js';
 
 let editingEventId = null;
+let editingEventStatus = 'DRAFT';
 
 export async function loadOrganizerListings() {
   const container = $('#organizer-listings');
@@ -69,7 +70,8 @@ function renderOrganizerCard(event) {
   const isRejected = event.status === 'CANCELLED';
 
   if (isApproved) {
-    statusBadge = `<span class="status-badge status-approved">✓ Published</span>`;
+    statusBadge = `<span class="status-badge status-approved">✓ Published</span>${event.verified ? ' <span class="trust-badge">✧ Verified</span>' : ''}`;
+    editBtn = `<button type="button" class="btn btn-sm btn-outline" data-edit-id="${event.eventId}">Update Time / Venue / Status ↗</button>`;
   } else if (isRejected) {
     statusBadge = `<span class="status-badge status-rejected">✕ Rejected</span>`;
     if (event.latestNote) {
@@ -116,41 +118,64 @@ function renderOrganizerCard(event) {
 
 function populateFormForEdit(event) {
   editingEventId = event.eventId;
+  editingEventStatus = event.status || 'DRAFT';
   const form = $('#event-submission-form');
   if (!form) return;
 
+  const isLive = editingEventStatus !== 'DRAFT';
   form.elements.title.value = event.title || '';
   if (event.startTime) {
-    form.elements.startTime.value = event.startTime.slice(0, 16);
+    form.elements.startTime.value = event.startTime.replace(' ', 'T').slice(0, 16);
   }
   if (event.endTime) {
-    form.elements.endTime.value = event.endTime.slice(0, 16);
+    form.elements.endTime.value = event.endTime.replace(' ', 'T').slice(0, 16);
   }
   form.elements.venue.value = event.venueName || '';
   form.elements.address.value = event.venueAddress || event.venueName || '';
-  if (form.elements.latitude) form.elements.latitude.value = event.latitude ?? '';
-  if (form.elements.longitude) form.elements.longitude.value = event.longitude ?? '';
+  
   if (form.elements.area) form.elements.area.value = event.areaName || '';
   if (form.elements.category) form.elements.category.value = event.categoryName || 'Music';
+  if (form.elements.latitude && event.latitude != null) form.elements.latitude.value = event.latitude;
+  if (form.elements.longitude && event.longitude != null) form.elements.longitude.value = event.longitude;
   form.elements.ticketUrl.value = event.ticketUrl || '';
-  if (form.elements.posterUrl) form.elements.posterUrl.value = event.posterUrl || '';   // ADDED (poster)
+  if (form.elements.posterUrl) form.elements.posterUrl.value = event.posterUrl || '';
   form.elements.description.value = event.description || '';
+
+  ['title', 'category', 'ticketUrl', 'posterUrl', 'description'].forEach(name => {
+    if (form.elements[name]) form.elements[name].disabled = isLive;
+  });
+
+  const statusField = $('#organizer-status-field');
+  if (statusField) {
+    statusField.hidden = !isLive;
+    if (isLive && form.elements.status) {
+      form.elements.status.value = editingEventStatus;
+    }
+  }
 
   const editBanner = $('#organizer-edit-mode');
   if (editBanner) {
     editBanner.hidden = false;
-    $('#editing-event-name').textContent = event.title;
+    $('#editing-event-name').textContent = isLive ? `${event.title} (Live Update)` : event.title;
   }
   const submitBtn = $('#event-submit-button');
-  if (submitBtn) submitBtn.textContent = 'Resubmit for Review ↗';
+  if (submitBtn) submitBtn.textContent = isLive ? 'Save Changes & Notify Followers ↗' : 'Resubmit for Review ↗';
 
   form.scrollIntoView({ behavior: 'smooth' });
 }
 
 export function cancelEdit() {
   editingEventId = null;
+  editingEventStatus = 'DRAFT';
   const form = $('#event-submission-form');
-  if (form) form.reset();
+  if (form) {
+    form.reset();
+    ['title', 'category', 'ticketUrl', 'posterUrl', 'description'].forEach(name => {
+      if (form.elements[name]) form.elements[name].disabled = false;
+    });
+  }
+  const statusField = $('#organizer-status-field');
+  if (statusField) statusField.hidden = true;
   const editBanner = $('#organizer-edit-mode');
   if (editBanner) editBanner.hidden = true;
   const submitBtn = $('#event-submit-button');
@@ -192,7 +217,24 @@ export function initOrganizerView() {
         throw new Error('Please enter the venue latitude and longitude.');
       }
 
-      if (editingEventId) {
+      if (editingEventId && editingEventStatus !== 'DRAFT') {
+        await api(`/api/events/${editingEventId}/details`, {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            startTime: data.startTime,
+            endTime: data.endTime,
+            venueName: data.venueName,
+            venueAddress: data.venueAddress,
+            areaName: data.areaName,
+            latitude: data.latitude,
+            longitude: data.longitude,
+            status: form.elements.status?.value || editingEventStatus
+          })
+        });
+        toast('Event updated and followers notified of any changes!');
+        cancelEdit();
+      } else if (editingEventId) {
         await api(`/api/events/${editingEventId}`, {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
