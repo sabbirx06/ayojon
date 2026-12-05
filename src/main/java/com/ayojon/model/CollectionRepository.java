@@ -11,6 +11,7 @@ import java.util.Map;
 import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
 
 /**
@@ -45,13 +46,23 @@ public class CollectionRepository {
             ORDER BY collection_id LIMIT 1""";
 
     /**
+     * Serializes a user's collection checks and writes until the caller's transaction ends.
+     * MANDATORY rejects external calls without a transaction rather than releasing the lock early.
+     * JdbcTemplate uses the same datasource-bound connection as the controller transaction.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void lockUser(int userId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(?, ?)", row -> null, WISHLIST_LOCK, userId);
+    }
+
+    /**
      * The user's wishlist id, created if missing. Call it from outside this class (the controller
      * does) so @Transactional applies: the advisory lock then makes two requests at the same moment
      * (e.g. two ♡ clicks) wait for each other, so they can't both create a wishlist.
      */
     @Transactional
     public int wishlistId(int userId) {
-        jdbc.query("SELECT pg_advisory_xact_lock(?, ?)", row -> null, WISHLIST_LOCK, userId);
+        lockUser(userId); // self-call is safe: wishlistId already opened/joined the transaction
         return jdbc.query(FIND_WISHLIST, (row, index) -> row.getInt(1), userId, WISHLIST).stream().findFirst()
                 .orElseGet(() -> jdbc.queryForObject(
                         "INSERT INTO collection(user_id, collection_name, is_private) VALUES (?, ?, TRUE) RETURNING collection_id",

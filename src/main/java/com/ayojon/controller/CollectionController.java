@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.*;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -52,10 +53,12 @@ public class CollectionController {
     }
 
     @PostMapping
+    @Transactional
     @ResponseStatus(HttpStatus.CREATED)
     public EventCollection create(@RequestBody CollectionRequest request, Principal principal) {
         int userId = currentUserId(principal);
         String name = validName(request.name());
+        collections.lockUser(userId);
         collections.wishlistId(userId); // so "Wishlist" stays the oldest collection with that name
         if (collections.countByUser(userId) >= MAX_COLLECTIONS) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "You can have at most " + MAX_COLLECTIONS + " collections.");
@@ -76,8 +79,10 @@ public class CollectionController {
     }
 
     @PutMapping("/{id:\\d+}")
+    @Transactional
     public EventCollection update(@PathVariable int id, @RequestBody CollectionRequest request, Principal principal) {
         int userId = currentUserId(principal);
+        collections.lockUser(userId);
         EventCollection existing = owned(userId, id);
         if (existing.wishlist()) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Your wishlist is always private and can't be renamed.");
