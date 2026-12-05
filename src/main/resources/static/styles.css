@@ -84,7 +84,7 @@ a:hover, .text-link:hover { color: var(--gold); }
 .section-heading .eyebrow { margin-bottom: 9px; }
 .section-heading > p { color: var(--muted); font-size: 12px; }
 .content-section { margin-top: 38px; }
-#trending-section > .section-heading { align-items: end; gap: 0; }
+#trending-section > .section-heading { align-items: center; gap: 4px; }
 .card { min-width: 0; border: 1px solid var(--line); border-radius: var(--radius); padding: 25px; background: var(--panel); }
 .badge { display: inline-block; color: var(--gold); border: 1px solid var(--line); border-radius: 30px; padding: 5px 10px; font-size: 9px; line-height: 1.6; }
 .banner-info { background: color-mix(in srgb, var(--gold) 3%, transparent); border-left: 2px solid var(--gold); padding: 14px 18px; color: var(--muted); font-size: 12px; }
@@ -858,5 +858,30 @@ dialog > p { font-size: 12px; }
   white-space: pre-line;
 }
 
-
-
+/* --- Tasnia, Sprint 2: bookmarks, collections (F9) and trending (F8) --- */
+.bookmark-button { cursor: pointer; transition: background .2s, transform .15s; }
+.bookmark-button:hover:not(:disabled) { transform: scale(1.06); }
+.bookmark-button.saved, #event-bookmark.saved { color: var(--gold); }
+.bookmark-button.saved { background: #000000a8; border-color: var(--gold); }
+.bookmark-button:disabled[data-bookmark] { opacity: .6; cursor: progress; }
+.rank-chip { position: absolute; bottom: 12px; left: 14px; padding: 5px 10px; border-radius: 30px; background: var(--gold); color: #111; font-size: 12px; font-weight: 700; }
+.saves-badge { padding: 3px 8px; border-radius: 20px; color: var(--gold); background: #ffffff0d; font-size: 9px; white-space: nowrap; }
+.event-card-meta { flex-wrap: wrap; row-gap: 6px; }
+.card-remove { position: relative; z-index: 2; margin-top: 14px; width: 100%; }
+.unavailable-card { opacity: .75; border-style: dashed; }
+.unavailable-card h3 { white-space: normal; }
+.collection-card { position: relative; padding: 22px; border: 1px solid var(--line); border-radius: 24px; background: #18181bcc; transition: border-color .2s; }
+.collection-card:hover { border-color: #ffffff30; }
+.collection-card h3 { font-size: 18px; overflow-wrap: anywhere; }
+.collection-card-actions, .collection-actions { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 14px; }
+.collection-card-actions button { position: relative; z-index: 2; }
+.collection-heading h1 { overflow-wrap: anywhere; }
+#event-save-collection { width: 100%; justify-content: center; }
+#event-save-collection:disabled { opacity: .5; }
+form label.checkbox-label, .picker-list .checkbox-label { display: flex; flex-direction: row; align-items: center; gap: 10px; margin-top: 14px; }
+.checkbox-label input { width: 18px; height: 18px; accent-color: var(--gold); flex-shrink: 0; }
+.checkbox-label small { margin-left: 6px; font-size: 10px; }
+.picker-list { display: grid; gap: 4px; margin: 10px 0 18px; }
+.picker-new { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
+.form-error { min-height: 1em; margin: 10px 0; color: #fca5a5; font-size: 12px; }
+#collection-form .btn { margin-top: 6px; }

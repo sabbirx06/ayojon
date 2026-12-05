@@ -240,17 +240,32 @@
       <!-- Tasnia: Sprint 2 event listings and trending feed. -->
       <section id="events-view" class="view-panel container view-spacing" aria-labelledby="events-title" hidden>
         <div class="page-heading"><h1 id="events-title">Events</h1></div>
+        <!-- Tasnia: Sprint 2 trending (F8), filled by trending.js from GET /api/events/trending. -->
         <section id="trending-section" class="content-section" aria-labelledby="trending-title">
           <div class="section-heading">
             <div>
-              <h2 id="trending-title" class="sr-only">Event listings</h2>
+              <h2 id="trending-title">Trending this week</h2>
+              <p class="muted small">Upcoming events ranked by how many people saved them in the last 7 days.</p>
+            </div>
+            <p id="trending-count"></p>
+          </div>
+          <div id="trending-feedback" class="empty-state" role="status" hidden>
+          </div>
+          <div id="trending-events-grid" class="event-grid">
+          </div>
+        </section>
+        <!-- Sample cards stay as they are: they open Sabbir's demo voucher preview (#event-detail?demo=1). -->
+        <section id="sample-events-section" class="content-section" aria-labelledby="sample-events-title">
+          <div class="section-heading">
+            <div>
+              <h2 id="sample-events-title">Sample events</h2>
             </div>
             <p id="result-count">3 sample events</p>
           </div>
           <p class="muted small">Preview only. Dates, prices and verification are illustrative.</p>
           <div id="events-feedback" class="empty-state" hidden>
           </div>
-          <div id="trending-events-grid" class="event-grid">
+          <div id="sample-events-grid" class="event-grid">
             <article class="event-card">
               <div class="event-image">
                 <img src="https://images.unsplash.com/photo-1516280440614-37939bbacd81?auto=format&fit=crop&w=700&q=80" alt="Microphone on a stage" width="700" height="438" loading="lazy">
@@ -352,9 +367,10 @@
                 <p id="event-follow-feedback" class="muted small" role="status" aria-live="polite"></p>
                 <p id="event-follower-count" class="muted small"></p>
                 <div class="sidebar-actions">
-                  <button disabled>♡ Bookmark</button>
+                  <button id="event-bookmark" type="button" aria-pressed="false" disabled>♡ Bookmark</button>
                   <button disabled>+ Add to Plan</button>
                 </div>
+                <button id="event-save-collection" class="text-link" type="button" disabled>▤ Save to a collection…</button>
               </div>
               <!-- Sabbir: Sprint 2 points and sponsor vouchers. -->
               <div id="event-voucher-box" class="card voucher-box" hidden>
@@ -411,42 +427,52 @@
         </div>
       </section>
       <!-- ================= VIEW: SAVED ================= -->
-      <!-- Tasnia: Sprint 2 bookmarking, wishlists and collections in #saved-collections-container. -->
+      <!-- Tasnia: Sprint 2 bookmarking, wishlists and collections (F9), filled by saved-page.js. -->
       <section id="saved-view" class="view-panel container view-spacing" aria-labelledby="saved-title" hidden>
-        <div class="page-heading">
-          <div>
-            <h1 id="saved-title">Saved events</h1>
-            <p>Bookmarks and collections · Coming soon</p>
+        <div id="saved-overview">
+          <div class="page-heading">
+            <div>
+              <h1 id="saved-title">Saved events</h1>
+              <p>Your private wishlist and your own collections</p>
+            </div>
+          </div>
+          <div class="tabs" role="tablist" aria-label="Saved events">
+            <button id="wishlist-tab" role="tab" aria-selected="true" aria-controls="wishlist-panel" tabindex="0">Saved Wishlist</button>
+            <button id="collections-tab" role="tab" aria-selected="false" aria-controls="collections-panel" tabindex="-1">Custom Collections</button>
+          </div>
+          <div id="saved-collections-container">
+            <section id="wishlist-panel" role="tabpanel" aria-labelledby="wishlist-tab">
+              <p id="wishlist-count" class="muted small"></p>
+              <div id="wishlist-feedback" class="empty-state" role="status" hidden>
+              </div>
+              <div id="saved-events-grid" class="event-grid">
+              </div>
+            </section>
+            <section id="collections-panel" role="tabpanel" aria-labelledby="collections-tab" hidden>
+              <div class="section-heading">
+                <h2>Your collections</h2>
+                <button id="new-collection" class="btn btn-outline" type="button">+ New collection</button>
+              </div>
+              <div id="collections-feedback" class="empty-state" role="status" hidden>
+              </div>
+              <div id="collections-grid" class="collection-grid">
+              </div>
+            </section>
           </div>
         </div>
-        <div class="tabs" role="tablist" aria-label="Saved events">
-          <button id="wishlist-tab" role="tab" aria-selected="true" aria-controls="wishlist-panel" tabindex="0">Saved Wishlist</button>
-          <button id="collections-tab" role="tab" aria-selected="false" aria-controls="collections-panel" tabindex="-1">Custom Collections</button>
-        </div>
-        <div id="saved-collections-container">
-          <section id="wishlist-panel" role="tabpanel" aria-labelledby="wishlist-tab">
-            <div class="empty-state">
-              <span aria-hidden="true">♡</span>
-              <h2>No saved events yet</h2>
-              <p>Your bookmarked events will live here. Saving is coming soon.</p>
-              <a class="btn btn-outline" href="#events">Browse events ↗</a>
+        <div id="saved-collection-page" hidden>
+          <a class="text-link back-link" href="#saved">← Back to Saved</a>
+          <div class="page-heading collection-heading">
+            <div>
+              <h1 id="collection-title">Collection</h1>
+              <p id="collection-meta"></p>
             </div>
-            <div id="saved-events-grid" class="event-grid">
-            </div>
-          </section>
-          <section id="collections-panel" role="tabpanel" aria-labelledby="collections-tab" hidden>
-            <div class="section-heading">
-              <h2>Your collections</h2>
-              <button class="btn btn-outline" disabled>+ New collection</button>
-            </div>
-            <div class="empty-state">
-              <span aria-hidden="true">▤</span>
-              <h2>No collections yet</h2>
-              <p>Custom collections · Coming soon</p>
-            </div>
-            <div id="collections-grid" class="collection-grid">
-            </div>
-          </section>
+            <div id="collection-actions" class="collection-actions"></div>
+          </div>
+          <div id="collection-feedback" class="empty-state" role="status" hidden>
+          </div>
+          <div id="collection-events-grid" class="event-grid">
+          </div>
         </div>
       </section>
       <!-- ================= VIEW: PLANNER ================= -->
@@ -898,6 +924,32 @@
       </div>
     </footer>
     <!-- Nora: Sprint 3 dispute reporting. -->
+    <!-- Tasnia: Sprint 2 collections (F9) -->
+    <dialog id="collection-form-dialog" aria-labelledby="collection-form-title">
+      <div class="dialog-heading">
+        <h2 id="collection-form-title">New collection</h2>
+        <button class="btn-icon" type="button" data-close-dialog aria-label="Close collection form">×</button>
+      </div>
+      <form id="collection-form" novalidate>
+        <label>Name<input name="name" maxlength="100" autocomplete="off" placeholder="e.g. Weekend food spots" required></label>
+        <label class="checkbox-label"><input type="checkbox" name="isPrivate"><span>Private · only you can see it</span></label>
+        <p id="collection-form-error" class="form-error" role="alert"></p>
+        <button class="btn btn-primary" type="submit">Save collection</button>
+      </form>
+    </dialog>
+    <dialog id="collection-picker" aria-labelledby="collection-picker-title">
+      <div class="dialog-heading">
+        <h2 id="collection-picker-title">Save to a collection</h2>
+        <button class="btn-icon" type="button" data-close-dialog aria-label="Close collection picker">×</button>
+      </div>
+      <p id="collection-picker-event" class="muted"></p>
+      <div id="collection-picker-list" class="picker-list" role="group" aria-label="Your collections"></div>
+      <form id="collection-picker-new" class="picker-new" novalidate>
+        <label>New public collection<input name="name" maxlength="100" autocomplete="off" placeholder="e.g. Concerts with friends" required></label>
+        <button class="btn btn-outline btn-sm" type="submit">Create and save</button>
+      </form>
+      <p id="collection-picker-error" class="form-error" role="alert"></p>
+    </dialog>
     <dialog id="dispute-modal" aria-labelledby="dispute-title">
       <div class="dialog-heading">
         <h2 id="dispute-title">Report an event</h2>

@@ -11,11 +11,14 @@ with Spring MVC JSON controllers and browser-rendered HTML views.
 | Model | `model/EventSummary.java`, `model/EventDetails.java`, `model/EventCategory.java`, `model/EventFilter.java`, `model/EventRepository.java` | Public discovery: the parameterized event search (F5) and the published-only event lookup (F6). |
 | Model | `model/FollowedEvent.java`, `model/EventFollowRepository.java`, `model/Notification.java`, `model/NotificationRepository.java`, `model/NotificationCreatedEvent.java`, `model/EventChangeNotifier.java` | Event follow subscriptions, time/venue/status diff detection, persisted notifications, and domain events. |
 | Model | `model/Review.java`, `model/ReviewSummary.java`, `model/ReviewRepository.java` | Numerical ratings and brief written reviews tied to verified attendance. |
+| Model | `model/EventCollection.java`, `model/SavedEvent.java`, `model/TrendingEvent.java`, `model/CollectionRepository.java` | Saved events: wishlists and custom collections (F9) and the weekly trending ranking (F8). |
 | Controller | `controller/AuthController.java`, `controller/AttendanceController.java` | Handle authentication and attendance URLs, validate input, call the model, and return response data or HTTP errors. |
 | Controller | `controller/EventController.java`, `controller/EventFollowController.java`, `controller/NotificationController.java`, `controller/ReviewController.java` | Handle `/api/events` search/submissions/live updates, `/api/events/{id}/follow` subscriptions, `/api/events/{id}/reviews` post-attendance reviews, and `/api/notifications` + `/stream` SSE push. |
+| Controller | `controller/CollectionController.java`, `controller/TrendingController.java` | Handle `/api/collections` URLs (only your own collections can change) and `GET /api/events/trending`. |
 | Controller | `controller/AdminController.java` | Handle `/api/admin` URLs for admin review of events, authenticated Verified trust badges, live event status/detail updates, users, and disputes. |
 | View | `resources/static/index.html`, `styles.css`, `assets/js/auth.js`, `assets/js/profile.js`, `assets/js/notifications.js` | Display the interface, submit user actions, manage real-time SSE notifications, and render controller responses. |
 | View | `assets/js/discover.js`, `assets/js/event-detail.js`, `assets/js/event-format.js` | Discover search and filters (F5), Verified trust badge display, Follow Event Updates, and the event detail page (F6). |
+| View | `assets/js/event-card.js`, `assets/js/bookmarks.js`, `assets/js/saved-page.js`, `assets/js/trending.js`, `assets/js/saved.js` | The shared event card with its ♡ button, the Saved page and collection picker (F9), and Trending on the Events page (F8). |
 | Routing and security | Spring MVC annotations, `config/SecurityConfig.java` | Route requests, enforce CSRF, authenticate sessions, and handle login/logout. Authentication reads accounts through the same model repository. |
 
 ```mermaid
@@ -129,15 +132,41 @@ your ignored local `application.properties` so startup cannot initialize or
 update the live schema. Do not commit datasource credentials.
 
 Run `./mvnw test` (Windows: `.\mvnw.cmd test`). `AuthControllerTests`,
-`AttendanceControllerTests`, `EventControllerTests` and `AdminControllerTests`
-use mocked repositories with real Spring MVC and security filters.
+`AttendanceControllerTests`, `EventControllerTests`, `AdminControllerTests` and
+`CollectionControllerTests` use mocked repositories with real Spring MVC and security filters.
 Repository unit tests (including `EventRepositoryTests`, which checks the
-search SQL, its bound values and the visibility policy) mock JDBC; these tests
+search SQL, its bound values and the visibility policy, and
+`CollectionRepositoryTests`, which checks the trending rules) mock JDBC; these tests
 create no database rows. The existing application context test uses the
 locally configured datasource.
+
+## Collections, wishlists and trending (F9, F8)
+
+Uses the existing `collection` and `collection_event` tables; no schema change.
+
+| URL (login required) | Does |
+| --- | --- |
+| `GET /api/collections` | Your collections, wishlist first. Creates the wishlist on first use. |
+| `POST /api/collections` `{"name","isPrivate"}` | New collection. 400 for a blank, too long (over 100) or reserved name ("Wishlist"), 409 for a name you already use, at most 50 collections. |
+| `GET /api/collections/{id}` | One collection and its events: your own, or someone else's **public** one (read-only). Otherwise 404. |
+| `PUT` / `DELETE /api/collections/{id}` | Rename, change privacy, or delete your own collection. The wishlist can't be renamed, made public or deleted. |
+| `PUT` / `DELETE /api/collections/{id}/events/{eventId}` | Save an event to, or remove it from, your own collection. |
+| `PUT` / `DELETE /api/collections/wishlist/events/{eventId}` | The ♡ Bookmark buttons. |
+| `GET /api/collections/saved-events` | Which of your collections each saved event is in (drives the ♡ state and the picker). |
+| `GET /api/events/trending` | Top 12 trending events. |
+
+**Rules.**
+- The wishlist is your private collection named "Wishlist". Two ♡ clicks at the same moment can't create two of them (a per-user database advisory lock).
+- Only published events can be saved (the same `PUBLISHED` allow-list as search). If a saved event is later cancelled or unpublished, it stays in the list as "No longer available" with only its title, so it can still be removed.
+- Changing someone else's collection, or opening their private one, answers 404, the same as a missing collection.
+- **Trending** ranks upcoming published events by how many *different* people saved them in the last 7 days, in any collection (wishlist or custom, private or public; only the total is shown, never who saved). Saving the same event in two collections counts once. Ties go to the event that starts first. Ended events are left out.
+- `CollectionRepository.findSavedEventIds(userId)` returns every event a user saved, newest first, for features built on bookmarks (e.g. F19 recommendations).
+
+The Events page keeps the three sample cards below Trending, because they open the demo sponsor voucher (`#event-detail?demo=1`). The event detail page's "+ Add to Plan" button is left for the weekend planner (F10).
 
 Browser-side tests run with Node: `npm ci` once, then `npm test`. They load the
 view modules in a simulated page (happy-dom) with a fake `fetch`, so they need
 no server or database. `src/test/js/event-detail.test.js` checks that the
 event detail page ignores late responses after leaving the page or opening a
-missing or invalid id.
+missing or invalid id. `bookmarks.test.js` and `saved-trending.test.js` cover the ♡
+buttons, the Saved page, the collection picker and Trending.
