@@ -216,24 +216,10 @@
           <p id="nearby-status" class="muted small" role="status" aria-live="polite">Allow location access to see events close to you.</p>
           <div id="nearby-results" class="event-grid"></div>
         </section>
-          <div class="map-grid" aria-hidden="true">
-          </div>
-          <span class="map-pin" aria-hidden="true">⌖</span>
-          <div>
-            <h2 id="map-title">Nearby events</h2>
-            <p>Map preview · Coming soon</p>
-          </div>
-          <span class="badge">⌖ Dhaka</span>
-        </section>
+        <!-- Sabbir: Sprint 3 bookmark-based recommendations. -->
         <section id="recommendations-section" class="content-section" aria-labelledby="recommendations-title">
           <div class="section-heading"><h2 id="recommendations-title">Recommended for you</h2></div>
-          <div id="recommended-events" class="recommended-events" aria-label="Recommended events">
-            <div class="empty-state">
-              <h3>Your recommendations are coming soon.</h3>
-              <p>Browse all events while personalized picks are being prepared.</p>
-              <a class="btn btn-outline" href="#events">Browse events ↗</a>
-            </div>
-          </div>
+          <div id="recommended-events" class="event-grid" aria-label="Recommended events" aria-live="polite"></div>
         </section>
       </section>
       <!-- ================= VIEW: EVENTS ================= -->
@@ -584,15 +570,13 @@
             <p>Discover the places you return to.</p>
           </article>
         </div>
-        <section class="card content-section" aria-labelledby="heat-map-title">
+        <section class="card content-section attendance-map-card" aria-labelledby="heat-map-title">
           <div class="section-heading">
             <h2 id="heat-map-title">Attendance map</h2>
-            <span class="muted small">Attendance history coming soon</span>
+            <span class="muted small">Your attended locations</span>
           </div>
           <!-- Sabbir: Sprint 3 radial heat map. -->
-          <div id="attendance-heat-map" class="heat-map-placeholder" role="img" aria-label="Attendance heat map placeholder; no attendance data connected">
-          </div>
-          <p class="muted small">Each square will tell a little part of your story.</p>
+          <div id="attendance-heat-map" aria-live="polite"></div>
         </section>
         <section class="content-section" aria-labelledby="badges-title">
           <div class="section-heading">
