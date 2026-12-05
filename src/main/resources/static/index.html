@@ -305,6 +305,9 @@
         <div id="event-detail-content">
           <div class="detail-layout">
             <article class="event-main" id="event-main-details">
+            <div id="event-cancelled-banner" class="banner-warning" role="alert" hidden>
+              <strong>This event has been cancelled by the organizer.</strong> See the updates below.
+            </div>
               <img id="event-poster" class="detail-poster" src="https://images.unsplash.com/photo-1511632765486-a01980e01a18?auto=format&fit=crop&w=1100&q=80" alt="Friends gathering around a table, illustrative event imagery" width="1100" height="600">
               <p id="event-category" class="eyebrow">EVENT DETAIL PREVIEW</p>
               <h1 id="event-title">Event details</h1>
@@ -332,6 +335,10 @@
                   <p id="event-address">Neighbourhood, city, Bangladesh</p>
                 </div>
               </dl>
+              <section id="event-updates" class="card content-section" aria-labelledby="event-updates-title" hidden>
+               <h2 id="event-updates-title">Updates to this event</h2>
+               <ul id="event-updates-list" style="list-style:none;padding:0;margin:0;display:grid;gap:10px;"></ul>
+             </section>
             </article>
             <aside id="event-action-sidebar" class="event-sidebar" aria-label="Event actions">
               <div class="card">

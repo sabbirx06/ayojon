@@ -1,5 +1,6 @@
 package com.ayojon.controller;
 
+import com.ayojon.model.EventChange;
 import com.ayojon.model.Event;
 import com.ayojon.model.EventCategory;
 import com.ayojon.model.EventChangeNotifier;
@@ -96,8 +97,19 @@ public class EventController {
     @GetMapping("/{id:\\d+}")
     public EventDetails details(@PathVariable int id) {
         return events.findPublicById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "This event could not be found."));
+            .or(() -> events.findCancelledById(id))
+            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "This event could not be found."));
     }
+
+    /** Public audit trail. Drafts and admin-rejected events answer 404, the same as a missing event. */
+    @GetMapping("/{id:\\d+}/changes")
+    public List<EventChange> changes(@PathVariable int id) {
+        if (events.findPublicById(id).isEmpty() && events.findCancelledById(id).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This event could not be found.");
+        }
+        return events.findChanges(id);
+    }
+
 
     // ---------------------------------------------------------------- organizer
 
