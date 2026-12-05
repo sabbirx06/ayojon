@@ -1,5 +1,5 @@
 import { $, escapeHtml, api } from './shared.js';
-import { schedule, priceText, safeUrl } from './event-format.js';
+import { schedule, shortDate, priceText, safeUrl } from './event-format.js';
 import { hideVoucher, showVoucher } from './vouchers.js';
 
 /* --- VIEW: event detail profile (Tasnia, Sprint 1, F6) --- */
@@ -29,6 +29,12 @@ async function setupCheckIn(event) {
   btn.onclick = null;
 
   updateAttendanceCount(event.id);
+
+  if (event.cancelled) {
+    btn.disabled = true;
+    btn.textContent = 'Event cancelled';
+    return;
+  }
 
   try {
     const status = await api(`/api/attendance/events/${event.id}/status`);
@@ -96,6 +102,25 @@ function showFeedback(title, message) {
   $('#event-detail-feedback').hidden = false;
 }
 
+async function loadUpdates(event) {
+  const section = $('#event-updates');
+  const list = $('#event-updates-list');
+  section.hidden = true;
+  list.innerHTML = '';
+  try {
+    const changes = await api(`/api/events/${event.id}/changes`);
+    if (currentEvent !== event || !changes.length) return;
+    list.innerHTML = changes.map(change => `
+      <li>
+        <strong>${escapeHtml(shortDate(change.changedAt))}</strong>
+        <span>${escapeHtml(change.description)}</span>
+      </li>`).join('');
+    section.hidden = false;
+  } catch {
+    // The page works without the history; the section simply stays hidden.
+  }
+}
+
 function render(event) {
   document.title = `${event.title} — Ayojon`;
   $('#event-poster').src = safeUrl(event.posterUrl) || defaultPoster;
@@ -110,14 +135,18 @@ function render(event) {
   $('#event-address').textContent = event.venueAddress;
   $('#event-price').innerHTML = `<strong>${escapeHtml(priceText(event.price))}</strong>`;
 
-  const ticketUrl = safeUrl(event.ticketUrl);
+  const ticketUrl = event.cancelled ? null : safeUrl(event.ticketUrl);
   $('#event-ticket-link').hidden = !ticketUrl;
   if (ticketUrl) $('#event-ticket-link').href = ticketUrl;
-  $('#event-ticket-note').textContent = ticketUrl
-    ? 'Tickets are sold on the organizer’s official page.'
-    : 'The organizer has not added a ticket link yet.';
+  $('#event-ticket-note').textContent = event.cancelled
+    ? 'This event has been cancelled.'
+    : ticketUrl
+      ? 'Tickets are sold on the organizer’s official page.'
+      : 'The organizer has not added a ticket link yet.';
 
+  $('#event-cancelled-banner').hidden = !event.cancelled;
   setupCheckIn(event);
+  loadUpdates(event);
   showVoucher();
 
   $('#event-detail-feedback').hidden = true;

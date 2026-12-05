@@ -1,5 +1,6 @@
 package com.ayojon.controller;
 
+import com.ayojon.model.EventChange;
 import com.ayojon.model.Event;
 import com.ayojon.model.EventCategory;
 import com.ayojon.model.EventDetails;
@@ -89,8 +90,18 @@ public class EventController {
     /** Public event details. Drafts and rejected submissions answer 404, the same as a missing event. */
     @GetMapping("/{id:\\d+}")
     public EventDetails details(@PathVariable int id) {
-        return events.findPublicById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "This event could not be found."));
+            return events.findPublicById(id)
+                .or(() -> events.findCancelledById(id))
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "This event could not be found."));    
+    }
+
+    /** Public audit trail. Drafts and rejected events answer 404, the same as a missing event. */
+    @GetMapping("/{id:\\d+}/changes")
+    public List<EventChange> changes(@PathVariable int id) {
+        if (events.findPublicById(id).isEmpty() && events.findCancelledById(id).isEmpty()) {
+            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This event could not be found.");
+        }
+        return events.findChanges(id);
     }
 
     // ---------------------------------------------------------------- organizer
@@ -159,6 +170,75 @@ public class EventController {
                     "This event was already reviewed and can no longer be edited.");
         }
         return Map.of("message", "Event updated and resubmitted for review.");
+    }
+
+    public record ScheduleUpdate(String startTime, String endTime, String venueName, String venueAddress,
+                                 String areaName, Double latitude, Double longitude) {}
+
+    public record CancelRequest(String reason) {}
+
+    /** Organizer changes the schedule or venue of a published event. No re-review; every change is logged. */
+    @PutMapping("/{id}/schedule")
+    public Map<String, String> updateSchedule(@PathVariable int id, @RequestBody ScheduleUpdate s, Principal principal) {
+        var organizer = users.findByEmail(principal.getName())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        var existing = ownEvent(id, organizer.id());
+        require("PUBLISHED".equals(existing.status()),
+                "Only published events can have their schedule changed. Drafts are changed with Edit & Resubmit.");
+        require(s.startTime() != null && s.endTime() != null, "Start and end times are required.");
+        require(s.venueName() != null && !s.venueName().isBlank(), "Venue name is required.");
+        require(s.venueAddress() != null && !s.venueAddress().isBlank(), "Venue address is required.");
+        require(s.areaName() != null && !s.areaName().isBlank(), "Area is required.");
+        require(s.latitude() != null && s.longitude() != null, "Coordinates are required.");
+        require(s.latitude() >= -90 && s.latitude() <= 90 && s.longitude() >= -180 && s.longitude() <= 180,
+                "Coordinates are not valid (latitude -90 to 90, longitude -180 to 180).");
+        Timestamp start = parseTime(s.startTime());
+        Timestamp end = parseTime(s.endTime());
+        require(end.after(start), "End time must be after start time.");
+
+        List<String> changes;
+        try {
+            changes = events.updateSchedule(id, organizer.id(), start, end, s.venueName().trim(),
+                    s.venueAddress().trim(), s.areaName().trim(), s.latitude(), s.longitude());
+        } catch (EventNotEditableException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This event can no longer be edited.");
+        }
+        require(!changes.isEmpty(), "Nothing was changed.");
+        return Map.of("message", "Event updated. " + changes.size()
+                + (changes.size() == 1 ? " change was" : " changes were") + " added to the public history.");
+    }
+
+    /** Organizer cancels their own event. A reason is required and becomes part of the public history. */
+    @PostMapping("/{id}/cancel")
+    public Map<String, String> cancel(@PathVariable int id, @RequestBody CancelRequest request, Principal principal) {
+        var organizer = users.findByEmail(principal.getName())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
+        var existing = ownEvent(id, organizer.id());
+        String reason = request.reason() == null ? "" : request.reason().trim();
+        require(!reason.isEmpty(), "Please give a reason for cancelling.");
+        require(reason.length() <= 500, "The reason can be at most 500 characters.");
+        require("PUBLISHED".equals(existing.status()) || "DRAFT".equals(existing.status()),
+                "This event can no longer be cancelled.");
+        try {
+            events.cancel(id, organizer.id(), reason);
+        } catch (EventNotEditableException e) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "This event can no longer be cancelled.");
+        }
+        return Map.of("message", "Event cancelled.");
+    }
+
+    /** The organizer's own event in any status, or 404 / 403. */
+    private Event ownEvent(int id, int organizerId) {
+        var existing = events.findById(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
+        if (existing.organizerId() != organizerId) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only change your own events.");
+        }
+        return existing;
+    }
+
+    private static void require(boolean ok, String message) {
+        if (!ok) throw new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 
     private void validate(EventSubmission s) {

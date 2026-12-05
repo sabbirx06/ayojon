@@ -249,6 +249,46 @@ class EventControllerTests {
         verify(events, never()).create(anyInt(), any(), any(), any(), any(), anyDouble(), anyDouble(),
                 any(), any(), any(), any(), any(), any());
     }
+
+    @Test
+    void organizerCanChangeScheduleOfPublishedEvent() throws Exception {
+        when(users.findByEmail("org@example.com")).thenReturn(Optional.of(
+                new User(10, "Organizer", "org@example.com", "ORGANIZER", 0, "hash")));
+        when(events.findById(1)).thenReturn(Optional.of(organizerEvent("PUBLISHED", null, null)));
+        when(events.updateSchedule(eq(1), eq(10), any(Timestamp.class), any(Timestamp.class), eq("New Venue"),
+                eq("Road 11, Banani"), eq("Dhaka"), eq(23.7937), eq(90.4066)))
+                .thenReturn(List.of("Venue changed from Banani Park to New Venue"));
+
+        mvc.perform(organizerPut("/api/events/1/schedule", """
+                        {"startTime":"2026-11-20T19:00:00","endTime":"2026-11-20T22:00:00","venueName":"New Venue",
+                        "venueAddress":"Road 11, Banani","areaName":"Dhaka","latitude":23.7937,"longitude":90.4066}"""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Event updated. 1 change was added to the public history."));
+    }
+
+    @Test
+    void organizerCanCancelEventWithAReason() throws Exception {
+        when(users.findByEmail("org@example.com")).thenReturn(Optional.of(
+                new User(10, "Organizer", "org@example.com", "ORGANIZER", 0, "hash")));
+        when(events.findById(1)).thenReturn(Optional.of(organizerEvent("PUBLISHED", null, null)));
+
+        mvc.perform(organizerPost("/api/events/1/cancel", "{\"reason\":\"Venue unavailable\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("Event cancelled."));
+        verify(events).cancel(1, 10, "Venue unavailable");
+    }
+
+    @Test
+    void cancelWithoutReasonIsRejected() throws Exception {
+        when(users.findByEmail("org@example.com")).thenReturn(Optional.of(
+                new User(10, "Organizer", "org@example.com", "ORGANIZER", 0, "hash")));
+        when(events.findById(1)).thenReturn(Optional.of(organizerEvent("PUBLISHED", null, null)));
+
+        mvc.perform(organizerPost("/api/events/1/cancel", "{\"reason\":\"   \"}"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Please give a reason for cancelling."));
+        verify(events, never()).cancel(anyInt(), anyInt(), any());
+    }
     
     // ---------------------------------------------------------------- helpers
 

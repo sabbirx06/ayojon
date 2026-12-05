@@ -5,6 +5,9 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.LocalDateTime;
+import java.time.format.DateTimeFormatter; 
+import java.util.Locale;
+import java.util.Objects;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -12,6 +15,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
+
 
 /**
  * All SQL for the event table.
@@ -27,6 +31,10 @@ import org.springframework.transaction.annotation.Transactional;
 public class EventRepository {
     /** The only status that search and the public detail page may show. */
     static final String PUBLIC_STATUS = "PUBLISHED";
+    /** Set when the organizer cancels. (CANCELLED already means "rejected by an admin".) */
+    static final String CANCELLED_STATUS = "CANCELLED_BY_ORGANIZER";
+    private static final DateTimeFormatter CHANGE_TIME =
+            DateTimeFormatter.ofPattern("d MMM yyyy, h:mm a", Locale.ENGLISH);
     static final int MAX_RESULTS = 100;
 
     private final JdbcTemplate jdbc;
@@ -148,6 +156,77 @@ public class EventRepository {
                 eventId, organizerId, "Updated event details after revision request");
     }
 
+    private record Snapshot(String status, int organizerId, LocalDateTime start, LocalDateTime end,
+                          String venueName, String venueAddress, String area, Double lat, Double lng) {}
+
+    /**
+     * Organizer changes the schedule or venue of a PUBLISHED event. It stays published. One change-log
+     * line is written per changed field. Returns those lines (empty means nothing changed).
+     */
+    @Transactional
+    public List<String> updateSchedule(int eventId, int organizerId, Timestamp startTime, Timestamp endTime,
+                                       String venueName, String venueAddress, String areaName,
+                                       double latitude, double longitude) {
+        // FOR UPDATE locks the row, so two edits at the same moment cannot both log the same "old" value
+        var rows = jdbc.query("SELECT status, organizer_id, start_time, end_time, venue_name, venue_address, "
+                        + "area, latitude, longitude FROM event WHERE event_id = ? FOR UPDATE",
+                (row, index) -> new Snapshot(row.getString("status"), row.getInt("organizer_id"),
+                        row.getObject("start_time", LocalDateTime.class), row.getObject("end_time", LocalDateTime.class),
+                        row.getString("venue_name"), row.getString("venue_address"), row.getString("area"),
+                        nullableDouble(row, "latitude"), nullableDouble(row, "longitude")), eventId);
+        if (rows.isEmpty() || rows.get(0).organizerId() != organizerId
+                || !PUBLIC_STATUS.equals(rows.get(0).status())) {
+            throw new EventNotEditableException(eventId);
+        }
+        Snapshot old = rows.get(0);
+
+        List<String> changes = new ArrayList<>();
+        LocalDateTime newStart = startTime.toLocalDateTime();
+        LocalDateTime newEnd = endTime.toLocalDateTime();
+        if (!newStart.equals(old.start())) {
+            changes.add("Start time changed from " + CHANGE_TIME.format(old.start()) + " to " + CHANGE_TIME.format(newStart));
+        }
+        if (!newEnd.equals(old.end())) {
+            changes.add("End time changed from " + CHANGE_TIME.format(old.end()) + " to " + CHANGE_TIME.format(newEnd));
+        }
+        if (!Objects.equals(old.venueName(), venueName)) {
+            changes.add("Venue changed from " + old.venueName() + " to " + venueName);
+        }
+        if (!Objects.equals(old.venueAddress(), venueAddress)) {
+            changes.add("Venue address changed from " + old.venueAddress() + " to " + venueAddress);
+        }
+        if (!Objects.equals(old.area(), areaName)) {
+            changes.add("Area changed from " + old.area() + " to " + areaName);
+        }
+        boolean moved = old.lat() == null || old.lng() == null
+                || Math.abs(old.lat() - latitude) > 1e-6 || Math.abs(old.lng() - longitude) > 1e-6;
+        if (moved) changes.add("Venue map location updated");
+
+        if (changes.isEmpty()) return changes;
+
+        jdbc.update("UPDATE event SET start_time = ?, end_time = ?, venue_name = ?, venue_address = ?, "
+                        + "area = ?, latitude = ?, longitude = ? WHERE event_id = ?",
+                startTime, endTime, venueName, venueAddress, areaName, latitude, longitude, eventId);
+        for (String change : changes) {
+            jdbc.update("INSERT INTO event_change_log(event_id, changed_by, change_description) VALUES(?,?,?)",
+                    eventId, organizerId, change);
+        }
+        return changes;
+    }
+
+    /** Organizer cancels their own PUBLISHED or DRAFT event. The reason goes into the public change log. */
+    @Transactional
+    public void cancel(int eventId, int organizerId, String reason) {
+        int updated = jdbc.update("UPDATE event SET status = ? "
+                        + "WHERE event_id = ? AND organizer_id = ? AND status IN (?, 'DRAFT')",
+                CANCELLED_STATUS, eventId, organizerId, PUBLIC_STATUS);
+        if (updated == 0) {
+            throw new EventNotEditableException(eventId);
+        }
+        jdbc.update("INSERT INTO event_change_log(event_id, changed_by, change_description) VALUES(?,?,?)",
+                eventId, organizerId, "Event cancelled by the organizer. Reason: " + reason);
+    }
+
     public void updateStatus(int eventId, String status) {
         jdbc.update("UPDATE event SET status = ? WHERE event_id = ?", status, eventId);
     }
@@ -229,6 +308,20 @@ public class EventRepository {
                 .stream().findFirst();
     }
 
+    /** A cancelled event stays viewable (with a banner), so its audit trail stays public. */
+    public Optional<EventDetails> findCancelledById(int id) {
+        return jdbc.query(PUBLIC_DETAILS, (row, index) -> toDetails(row, true), id, CANCELLED_STATUS)
+                .stream().findFirst();
+    }
+
+    /** The public audit trail of an event, newest first. */
+    public List<EventChange> findChanges(int eventId) {
+        return jdbc.query("SELECT change_id, change_description, changed_at FROM event_change_log "
+                        + "WHERE event_id = ? ORDER BY changed_at DESC, change_id DESC",
+                (row, index) -> new EventChange(row.getInt("change_id"), row.getString("change_description"),
+                        row.getObject("changed_at", LocalDateTime.class)), eventId);
+    }
+
     public List<EventCategory> categories() {
         return jdbc.query("SELECT category_id, category_name FROM event_category ORDER BY category_name",
                 (row, index) -> new EventCategory(row.getInt("category_id"), row.getString("category_name")));
@@ -287,12 +380,16 @@ public class EventRepository {
         
 
     static EventDetails toDetails(ResultSet row) throws SQLException {
+        return toDetails(row, false);
+    }
+
+    static EventDetails toDetails(ResultSet row, boolean cancelled) throws SQLException {
         return new EventDetails(row.getInt("event_id"), row.getString("title"), row.getString("description"),
                 row.getString("category_name"), row.getString("area"), row.getString("venue_name"),
                 row.getString("venue_address"), row.getObject("start_time", LocalDateTime.class),
                 row.getObject("end_time", LocalDateTime.class), row.getBigDecimal("base_price"),
                 row.getString("poster_url"), row.getString("ticket_url"),
-                row.getBoolean("is_verified"), row.getString("organizer_name"));
+                row.getBoolean("is_verified"), row.getString("organizer_name"), cancelled);
     }
 
     /** Typed % and _ are matched literally instead of acting as wildcards. */

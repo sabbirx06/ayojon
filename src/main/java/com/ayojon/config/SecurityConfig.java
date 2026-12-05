@@ -38,6 +38,7 @@ public class SecurityConfig {
                         .requestMatchers("/api/admin/**").hasRole("ADMIN")
                         .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/events").hasRole("ORGANIZER")
                         .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/events/**").hasRole("ORGANIZER")
+                        .requestMatchers(org.springframework.http.HttpMethod.POST, "/api/events/*/cancel").hasRole("ORGANIZER")
                         .requestMatchers("/api/events/mine").hasRole("ORGANIZER")
                         .requestMatchers("/api/events/**").authenticated()
                         .anyRequest().authenticated())

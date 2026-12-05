@@ -47,6 +47,19 @@ export async function loadOrganizerListings() {
         if (item) populateFormForEdit(item);
       });
     });
+    container.querySelectorAll('[data-schedule-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const item = list.find(e => e.eventId === parseInt(btn.dataset.scheduleId, 10));
+        if (item) openSchedulePanel(item);
+      });
+    });
+
+    container.querySelectorAll('[data-cancel-id]').forEach(btn => {
+      btn.addEventListener('click', () => {
+        const item = list.find(e => e.eventId === parseInt(btn.dataset.cancelId, 10));
+        if (item) openCancelPanel(item);
+      });
+    });
   } catch (err) {
     container.innerHTML = `
       <div class="empty-state">
@@ -61,15 +74,21 @@ function renderOrganizerCard(event) {
   let statusBadge = '';
   let revisionBox = '';
   let editBtn = '';
+  let scheduleBtn = '';
+  let cancelBtn = '';
 
   const isRevision = event.status === 'DRAFT' && event.latestNote && event.latestNote.startsWith('[REVISION]');
   const isResubmitted = event.status === 'DRAFT' && event.latestDecision === 'RESUBMITTED';
   const isPending = event.status === 'DRAFT' && !isRevision && !isResubmitted;
   const isApproved = event.status === 'PUBLISHED';
   const isRejected = event.status === 'CANCELLED';
+  const isCancelledByOrganizer = event.status === 'CANCELLED_BY_ORGANIZER';
 
   if (isApproved) {
     statusBadge = `<span class="status-badge status-approved">✓ Published</span>`;
+    scheduleBtn = `<button type="button" class="btn btn-sm btn-outline" data-schedule-id="${event.eventId}">Edit schedule</button>`;
+  } else if (isCancelledByOrganizer) {
+    statusBadge = `<span class="status-badge status-rejected">✕ Cancelled by you</span>`;
   } else if (isRejected) {
     statusBadge = `<span class="status-badge status-rejected">✕ Rejected</span>`;
     if (event.latestNote) {
@@ -94,6 +113,11 @@ function renderOrganizerCard(event) {
     statusBadge = `<span class="status-badge status-pending">⏳ Pending Review</span>`;
   }
 
+  if (event.status === 'PUBLISHED' || event.status === 'DRAFT') {
+    cancelBtn = `<button type="button" class="btn btn-sm btn-outline" data-cancel-id="${event.eventId}">Cancel event</button>`;
+  }
+  const actions = [editBtn, scheduleBtn, cancelBtn].filter(Boolean).join('');
+
   const startDate = event.startTime ? new Date(event.startTime).toLocaleString('en-US', {
     month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'
   }) : 'TBD';
@@ -110,8 +134,101 @@ function renderOrganizerCard(event) {
       <p class="muted small">⌖ ${escapeHtml(event.venueName)} — ${escapeHtml(event.startTime ? startDate : '')}</p>
       ${event.posterUrl ? `<img src="${escapeHtml(event.posterUrl)}" alt="Event poster" loading="lazy" style="max-width:100%;border-radius:8px">` : ''}
       ${revisionBox}
-      ${editBtn ? `<div class="listing-card-actions">${editBtn}</div>` : ''}
+      ${actions ? `<div class="listing-card-actions">${actions}</div>` : ''}
+      <div class="listing-card-panel" data-panel-for="${event.eventId}"></div>
     </article>`;
+}
+
+function panelFor(event) {
+  return document.querySelector(`[data-panel-for="${event.eventId}"]`);
+}
+
+function toInputTime(value) {
+  return value ? String(value).replace(' ', 'T').slice(0, 16) : '';
+}
+
+function openSchedulePanel(event) {
+  const panel = panelFor(event);
+  if (!panel) return;
+  panel.innerHTML = `
+    <form class="schedule-form" style="display:grid;gap:12px;margin-top:12px;">
+      <p class="muted small">Changes go live immediately and appear in this event's public update history.</p>
+      <label>Starts <input name="startTime" type="datetime-local" required value="${escapeHtml(toInputTime(event.startTime))}"></label>
+      <label>Ends <input name="endTime" type="datetime-local" required value="${escapeHtml(toInputTime(event.endTime))}"></label>
+      <label>Venue <input name="venueName" required value="${escapeHtml(event.venueName || '')}"></label>
+      <label>Address <input name="venueAddress" required value="${escapeHtml(event.venueAddress || '')}"></label>
+      <label>Area <input name="areaName" required value="${escapeHtml(event.areaName || '')}"></label>
+      <label>Latitude <input name="latitude" type="number" step="any" required value="${event.latitude ?? ''}"></label>
+      <label>Longitude <input name="longitude" type="number" step="any" required value="${event.longitude ?? ''}"></label>
+      <div class="listing-card-actions">
+        <button type="submit" class="btn btn-sm btn-primary">Save changes</button>
+        <button type="button" class="btn btn-sm btn-outline" data-close-panel>Close</button>
+      </div>
+    </form>`;
+
+  const form = panel.querySelector('form');
+  panel.querySelector('[data-close-panel]').addEventListener('click', () => { panel.innerHTML = ''; });
+  form.addEventListener('submit', async submitEvent => {
+    submitEvent.preventDefault();
+    const button = form.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+      const result = await api(`/api/events/${event.eventId}/schedule`, {
+        method: 'PUT',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          startTime: form.elements.startTime.value,
+          endTime: form.elements.endTime.value,
+          venueName: form.elements.venueName.value.trim(),
+          venueAddress: form.elements.venueAddress.value.trim(),
+          areaName: form.elements.areaName.value.trim(),
+          latitude: parseFloat(form.elements.latitude.value),
+          longitude: parseFloat(form.elements.longitude.value)
+        })
+      });
+      toast(result?.message || 'Event updated.');
+      await loadOrganizerListings();
+    } catch (err) {
+      toast(err.message || 'Could not update the event.');
+      button.disabled = false;
+    }
+  });
+}
+
+function openCancelPanel(event) {
+  const panel = panelFor(event);
+  if (!panel) return;
+  panel.innerHTML = `
+    <form class="cancel-form" style="display:grid;gap:12px;margin-top:12px;">
+      <p class="muted small">The reason is shown publicly in the event's update history. This cannot be undone.</p>
+      <label>Reason for cancelling
+        <textarea name="reason" rows="3" maxlength="500" required></textarea>
+      </label>
+      <div class="listing-card-actions">
+        <button type="submit" class="btn btn-sm btn-outline">Confirm cancellation</button>
+        <button type="button" class="btn btn-sm btn-outline" data-close-panel>Keep event</button>
+      </div>
+    </form>`;
+
+  const form = panel.querySelector('form');
+  panel.querySelector('[data-close-panel]').addEventListener('click', () => { panel.innerHTML = ''; });
+  form.addEventListener('submit', async submitEvent => {
+    submitEvent.preventDefault();
+    const button = form.querySelector('[type="submit"]');
+    button.disabled = true;
+    try {
+      await api(`/api/events/${event.eventId}/cancel`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ reason: form.elements.reason.value.trim() })
+      });
+      toast('Event cancelled.');
+      await loadOrganizerListings();
+    } catch (err) {
+      toast(err.message || 'Could not cancel the event.');
+      button.disabled = false;
+    }
+  });
 }
 
 function populateFormForEdit(event) {
