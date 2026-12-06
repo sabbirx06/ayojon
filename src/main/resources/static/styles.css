@@ -858,5 +858,135 @@ dialog > p { font-size: 12px; }
   white-space: pre-line;
 }
 
+.card-actions-single {
+  grid-template-columns: 1fr;
+}
+
+.planner-card-btn[aria-pressed="true"],
+#event-planner-btn[aria-pressed="true"] {
+  border-color: var(--gold);
+  color: var(--gold);
+}
+
+.planner-card-btn.has-overlap {
+  border-color: #d09d5c90;
+  color: #ecc68d;
+}
+
+.planner-empty {
+  grid-column: 1 / -1;
+}
+
+.conflict-list {
+  margin: 8px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.planner-slot {
+  padding-bottom: 22px;
+}
+
+.planner-slot-conflict {
+  border-left: 3px solid #ecc68d;
+  padding-left: 14px;
+  border-radius: 6px;
+  background: #9b642010;
+}
+
+.planner-slot-body {
+  flex: 1;
+  min-width: 0;
+  padding-left: 18px;
+  border-left: 1px solid var(--line);
+}
+
+.planner-slot-header {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.planner-slot-header h3 {
+  margin: 0;
+  font-size: 15px;
+}
+
+.planner-slot-meta {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--muted);
+}
+
+.conflict-pill {
+  margin: 8px 0 0;
+  display: inline-block;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid #d09d5c90;
+  background: #9b64201a;
+  color: #ecc68d;
+  font-size: 11px;
+}
+
+.planner-slot-actions {
+  margin-top: 10px;
+}
+
+.planner-remove-btn {
+  min-height: 32px;
+  padding: 4px 12px;
+  font-size: 11px;
+}
+
+.detail-title-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 12px;
+}
+
+.detail-title-row h1 {
+  margin: 0;
+}
+
+.badge-unverified {
+  border-color: var(--line);
+  color: var(--muted);
+  background: #ffffff08;
+  font-size: 10px;
+}
+
+.admin-verify-card {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.verify-prompt {
+  padding: 12px;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  background: var(--bg);
+}
+
+.verify-prompt p {
+  margin: 0 0 10px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.verify-prompt-actions {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+}
+
+
+
 
 

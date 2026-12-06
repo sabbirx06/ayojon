@@ -19,6 +19,24 @@ export function schedule(start, end) {
   return `${startText} – ${endText}`;
 }
 
+/** "3:00 PM – 6:00 PM" (adds short end date if spanning midnight). */
+export function timeRange(start, end) {
+  if (!start || !end) return '';
+  const sameDay = start.slice(0, 10) === end.slice(0, 10);
+  return sameDay
+    ? `${time(start)} – ${time(end)}`
+    : `${time(start)} – ${format(end, {month:'short', day:'numeric'})} ${time(end)}`;
+}
+
+/** Weekday and full date labels in Dhaka local time for planner day columns. */
+export function dayHeading(value) {
+  return {
+    dateKey: value ? value.slice(0, 10) : 'unscheduled',
+    weekday: value ? format(value, {weekday:'long'}) : 'Unscheduled',
+    dateText: value ? format(value, {month:'short', day:'numeric', year:'numeric'}) : ''
+  };
+}
+
 /** "Free" or "৳1,200". */
 export function priceText(price) {
   return Number(price || 0) === 0 ? 'Free' : `৳${Number(price).toLocaleString('en-BD')}`;

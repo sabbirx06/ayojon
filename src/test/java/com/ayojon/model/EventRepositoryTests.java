@@ -99,4 +99,31 @@ class EventRepositoryTests {
         assertTrue(EventRepository.SEARCH.contains("e.poster_url"));
         assertTrue(EventRepository.PUBLIC_DETAILS.contains("e.poster_url"));
     }
+
+    @Test
+    void eventMapperConvertsNumericCoordinatesFromBigDecimalSafely() throws Exception {
+        var row = mock(ResultSet.class);
+        when(row.getInt("event_id")).thenReturn(1);
+        when(row.getInt("organizer_id")).thenReturn(10);
+        when(row.getString("organizer_name")).thenReturn("Org");
+        when(row.getString("category_name")).thenReturn("Music");
+        when(row.getString("venue_name")).thenReturn("Hall");
+        when(row.getString("area_name")).thenReturn("Banani");
+        when(row.getString("title")).thenReturn("Concert");
+        when(row.getString("description")).thenReturn("Desc");
+        when(row.getString("start_time")).thenReturn("2026-11-20 18:00:00");
+        when(row.getString("end_time")).thenReturn("2026-11-20 22:00:00");
+        when(row.getString("status")).thenReturn("PUBLISHED");
+        when(row.getString("created_at")).thenReturn("2026-11-12 10:00:00");
+        when(row.getString("venue_address")).thenReturn("Road 11");
+        when(row.getBigDecimal("latitude")).thenReturn(new BigDecimal("23.7937000"));
+        when(row.getBigDecimal("longitude")).thenReturn(null);
+        when(row.getBoolean("is_verified")).thenReturn(true);
+
+        Event mapped = EventRepository.toEvent(row);
+        assertEquals(23.7937, mapped.latitude());
+        assertNull(mapped.longitude());
+        assertTrue(mapped.verified());
+        verify(row, never()).getObject(anyString(), eq(Double.class));
+    }
 }

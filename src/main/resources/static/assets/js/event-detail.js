@@ -1,4 +1,4 @@
-import { $, escapeHtml, api } from './shared.js';
+import { $, escapeHtml, api, toast } from './shared.js';
 import { schedule, priceText, safeUrl } from './event-format.js';
 import { hideVoucher, showVoucher } from './vouchers.js';
 
@@ -134,6 +134,65 @@ async function setupFollow(event) {
       }
       renderBtn();
       if (feedback) feedback.textContent = err.message || 'Could not update follow preference.';
+    }
+  };
+}
+
+async function setupPlanner(event) {
+  const btn = $('#event-planner-btn');
+  const feedback = $('#event-planner-feedback');
+  if (!btn) return;
+  if (feedback) feedback.textContent = '';
+  btn.onclick = null;
+  btn.disabled = true;
+  btn.textContent = 'Add to Planner';
+
+  let inPlanner = false;
+  try {
+    const status = await api(`/api/planner/events/${event.id}`);
+    if (currentEvent !== event) return;
+    inPlanner = Boolean(status?.inPlanner);
+  } catch (err) {
+    if (currentEvent !== event) return;
+    if (feedback && err?.status && err.status !== 401) {
+      feedback.textContent = err.message || 'Planner status unavailable.';
+    }
+  }
+
+  if (currentEvent !== event) return;
+  const renderBtn = () => {
+    btn.disabled = false;
+    btn.textContent = inPlanner ? '✓ In Planner' : 'Add to Planner';
+    btn.setAttribute('aria-pressed', String(inPlanner));
+  };
+  renderBtn();
+
+  btn.onclick = async () => {
+    btn.disabled = true;
+    btn.textContent = inPlanner ? 'Removing…' : 'Adding…';
+    if (feedback) feedback.textContent = '';
+    try {
+      const res = await api(`/api/planner/events/${event.id}`, {
+        method: inPlanner ? 'DELETE' : 'POST'
+      });
+      if (currentEvent !== event) return;
+      inPlanner = Boolean(res?.inPlanner);
+      renderBtn();
+      if (feedback) {
+        const msg = res?.message || (inPlanner ? 'Added to your planner.' : 'Removed from your planner.');
+        feedback.innerHTML = inPlanner
+          ? `${escapeHtml(msg)} <a href="#planner">Open Planner ↗</a>`
+          : escapeHtml(msg);
+      }
+      if (res?.message && $('#toast')) toast(res.message);
+      document.dispatchEvent(new CustomEvent('ayojon:plannerchange', { detail: res?.planner || null }));
+    } catch (err) {
+      if (err?.status === 401) {
+        window.location.hash = '#login';
+        return;
+      }
+      renderBtn();
+      if (feedback) feedback.textContent = err?.message || 'Could not update planner.';
     }
   };
 }
@@ -311,19 +370,113 @@ function showFeedback(title, message) {
   $('#event-detail-feedback').hidden = false;
 }
 
+function renderVerifiedBadge(event) {
+  const verifiedBadge = $('#event-verified');
+  if (!verifiedBadge) return;
+  verifiedBadge.textContent = event.verified ? '✧ Verified' : 'Not verified';
+  verifiedBadge.className = event.verified ? 'badge badge-verified' : 'badge badge-unverified';
+  verifiedBadge.title = event.verified
+    ? 'Authenticated Verified trust badge issued by an Ayojon Admin'
+    : 'This event has not been verified by an admin';
+}
+
+function isAdminSession() {
+  return document.documentElement.dataset.userRole === 'ADMIN'
+    && (!document.documentElement.dataset.previewRole || document.documentElement.dataset.previewRole === 'ADMIN');
+}
+
+function setupAdminVerify(event) {
+  const box = $('#event-admin-verify-box');
+  const verifyBtn = $('#event-verify-btn');
+  const promptEl = $('#event-verify-prompt');
+  const yesBtn = $('#event-verify-yes');
+  const noBtn = $('#event-verify-no');
+  const feedback = $('#event-verify-feedback');
+  if (!box || !verifyBtn || !promptEl || !yesBtn || !noBtn) return;
+
+  if (!isAdminSession()) {
+    box.hidden = true;
+    promptEl.hidden = true;
+    verifyBtn.onclick = null;
+    yesBtn.onclick = null;
+    noBtn.onclick = null;
+    if (feedback) feedback.textContent = '';
+    return;
+  }
+
+  box.hidden = false;
+  promptEl.hidden = true;
+  verifyBtn.disabled = false;
+  yesBtn.disabled = false;
+  noBtn.disabled = false;
+  if (feedback) feedback.textContent = '';
+
+  verifyBtn.onclick = () => {
+    promptEl.hidden = !promptEl.hidden;
+    if (feedback) feedback.textContent = '';
+  };
+
+  const submitVerification = async verified => {
+    yesBtn.disabled = true;
+    noBtn.disabled = true;
+    verifyBtn.disabled = true;
+    if (feedback) feedback.textContent = 'Saving verification status…';
+    try {
+      const res = await api(`/api/admin/events/${event.id}/verify`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ verified })
+      });
+      if (currentEvent !== event) return;
+      event.verified = Boolean(res?.verified);
+      renderVerifiedBadge(event);
+      promptEl.hidden = true;
+      const msg = res?.message || (event.verified ? 'Event marked as Verified.' : 'Event marked as Not verified.');
+      if (feedback) feedback.textContent = msg;
+      if ($('#toast')) toast(msg);
+    } catch (err) {
+      if (currentEvent !== event) return;
+      if (feedback) feedback.textContent = err?.message || 'Could not update verification status.';
+    } finally {
+      yesBtn.disabled = false;
+      noBtn.disabled = false;
+      verifyBtn.disabled = false;
+    }
+  };
+
+  yesBtn.onclick = () => submitVerification(true);
+  noBtn.onclick = () => submitVerification(false);
+}
+
+function normalizeAdminEvent(adminEvent) {
+  return {
+    id: adminEvent.eventId,
+    title: adminEvent.title,
+    description: adminEvent.description,
+    category: adminEvent.categoryName,
+    area: adminEvent.areaName,
+    venueName: adminEvent.venueName,
+    venueAddress: adminEvent.venueAddress || adminEvent.venueName,
+    startTime: adminEvent.startTime ? adminEvent.startTime.replace(' ', 'T') : '',
+    endTime: adminEvent.endTime ? adminEvent.endTime.replace(' ', 'T') : '',
+    price: 0,
+    posterUrl: adminEvent.posterUrl,
+    ticketUrl: adminEvent.ticketUrl,
+    verified: Boolean(adminEvent.verified),
+    organizerName: adminEvent.organizerName,
+    status: adminEvent.status
+  };
+}
+
 function render(event) {
+  currentEvent = event;
   document.title = `${event.title} — Ayojon`;
   $('#event-poster').src = safeUrl(event.posterUrl) || defaultPoster;
   $('#event-poster').alt = `Poster for ${event.title}`;
   $('#event-category').textContent = event.category;
   $('#event-title').textContent = event.title;
   $('#event-organizer').textContent = `Organized by ${event.organizerName}`;
-  const verifiedBadge = $('#event-verified');
-  verifiedBadge.textContent = event.verified ? '✧ Verified' : 'Not verified yet';
-  verifiedBadge.className = event.verified ? 'badge badge-verified' : 'badge';
-  verifiedBadge.title = event.verified
-    ? 'Authenticated Verified trust badge issued by an Ayojon Admin'
-    : 'This event has not been verified by an admin yet';
+  renderVerifiedBadge(event);
   $('#event-description').textContent = event.description || 'The organizer has not added a description yet.';
   $('#event-schedule').textContent = schedule(event.startTime, event.endTime);
   $('#event-venue').textContent = event.venueName;
@@ -337,9 +490,21 @@ function render(event) {
     ? 'Tickets are sold on the organizer’s official page.'
     : 'The organizer has not added a ticket link yet.';
 
-  setupCheckIn(event);
-  setupFollow(event);
-  setupReviews(event);
+  const isPublished = !event.status || event.status === 'PUBLISHED';
+  if (isPublished) {
+    setupCheckIn(event);
+    setupFollow(event);
+    setupPlanner(event);
+    setupReviews(event);
+  } else {
+    if ($('#event-check-in')) $('#event-check-in').disabled = true;
+    if ($('#event-follow-btn')) $('#event-follow-btn').disabled = true;
+    if ($('#event-planner-btn')) $('#event-planner-btn').disabled = true;
+    if ($('#event-check-in-feedback')) $('#event-check-in-feedback').textContent = `Admin preview · Status: ${event.status}`;
+    if ($('#review-fieldset')) $('#review-fieldset').disabled = true;
+    if ($('#review-form-legend')) $('#review-form-legend').textContent = `Reviews unavailable while status is ${event.status}`;
+  }
+  setupAdminVerify(event);
   showVoucher();
 
   $('#event-detail-feedback').hidden = true;
@@ -348,12 +513,20 @@ function render(event) {
 
 document.addEventListener('ayojon:sessionchange', () => {
   if (currentEvent && !$('#event-detail-content').hidden) {
-    setupCheckIn(currentEvent);
-    setupFollow(currentEvent);
-    setupReviews(currentEvent);
+    const isPublished = !currentEvent.status || currentEvent.status === 'PUBLISHED';
+    if (isPublished) {
+      setupCheckIn(currentEvent);
+      setupFollow(currentEvent);
+      setupPlanner(currentEvent);
+      setupReviews(currentEvent);
+    }
+    setupAdminVerify(currentEvent);
     showVoucher();
   } else if (demoVoucher) {
     showVoucher({demo:true});
+  } else if (!currentEvent && $('#event-detail-view') && !$('#event-detail-view').hidden && isAdminSession()) {
+    const match = location.hash.match(/event-detail\?[^#]*\bid=(\d+)/);
+    if (match) load(match[1]);
   }
 });
 
@@ -372,6 +545,18 @@ async function load(id) {
     const event = await api(`/api/events/${id}`, {signal:controller.signal});
     if (request === latestLoad) render(event);
   } catch (error) {
+    if (error?.status === 404 && document.documentElement.dataset.userRole === 'ADMIN' && !controller.signal.aborted) {
+      try {
+        const adminEvent = await api(`/api/admin/events/${id}`, {signal:controller.signal});
+        if (request === latestLoad) render(normalizeAdminEvent(adminEvent));
+        return;
+      } catch (adminError) {
+        if (request === latestLoad && !controller.signal.aborted) {
+          showFeedback('This event could not be shown.', adminError.message);
+        }
+        return;
+      }
+    }
     if (request === latestLoad && !controller.signal.aborted) showFeedback('This event could not be shown.', error.message);
   } finally {
     if (pending === controller) pending = null;

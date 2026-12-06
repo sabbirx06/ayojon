@@ -40,6 +40,7 @@ public class SecurityConfig {
                         .requestMatchers(org.springframework.http.HttpMethod.PUT, "/api/events/**").hasRole("ORGANIZER")
                         .requestMatchers("/api/events/mine").hasRole("ORGANIZER")
                         .requestMatchers("/api/events/**").authenticated()
+                        .requestMatchers("/api/planner/**").authenticated()
                         .requestMatchers("/api/notifications/**").authenticated()
                         .anyRequest().authenticated())
                 .formLogin(login -> login.loginProcessingUrl("/api/auth/login").usernameParameter("email")

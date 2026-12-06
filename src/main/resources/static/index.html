@@ -292,14 +292,16 @@
             <article class="event-main" id="event-main-details">
               <img id="event-poster" class="detail-poster" src="https://images.unsplash.com/photo-1511632765486-a01980e01a18?auto=format&fit=crop&w=1100&q=80" alt="Friends gathering around a table, illustrative event imagery" width="1100" height="600">
               <p id="event-category" class="eyebrow">EVENT DETAIL PREVIEW</p>
-              <h1 id="event-title">Event details</h1>
+              <div class="detail-title-row">
+                <h1 id="event-title">Event details</h1>
+                <span id="event-verified" class="badge badge-unverified">Not verified</span>
+              </div>
               <div class="organizer-info card">
                 <span class="avatar" aria-hidden="true">↗</span>
                 <div>
                   <h2>About the organizer</h2>
                   <p id="event-organizer">Organizer identity and verification details will appear here.</p>
                 </div>
-                <span id="event-verified" class="badge">Verification unavailable</span>
               </div>
               <section aria-labelledby="event-about-title">
                 <h2 id="event-about-title">About this event</h2>
@@ -331,8 +333,21 @@
                 <p id="event-follower-count" class="muted small"></p>
                 <div class="sidebar-actions">
                   <button disabled>♡ Bookmark</button>
-                  <button disabled>+ Add to Plan</button>
+                  <button id="event-planner-btn" type="button" disabled>Add to Planner</button>
                 </div>
+                <p id="event-planner-feedback" class="muted small" role="status" aria-live="polite"></p>
+              </div>
+              <div id="event-admin-verify-box" class="card admin-verify-card" hidden>
+                <span class="field-label">ADMIN VERIFICATION</span>
+                <button id="event-verify-btn" class="btn btn-outline full-width" type="button">Verify</button>
+                <div id="event-verify-prompt" class="verify-prompt" hidden>
+                  <p id="event-verify-question">Verify this event?</p>
+                  <div class="verify-prompt-actions">
+                    <button id="event-verify-yes" class="btn btn-sm btn-primary" type="button">Yes</button>
+                    <button id="event-verify-no" class="btn btn-sm btn-outline" type="button">No</button>
+                  </div>
+                </div>
+                <p id="event-verify-feedback" class="muted small" role="status" aria-live="polite"></p>
               </div>
               <!-- Sabbir: Sprint 2 points and sponsor vouchers. -->
               <div id="event-voucher-box" class="card voucher-box" hidden>
@@ -433,7 +448,7 @@
         <div class="page-heading">
           <div>
             <h1 id="planner-title">Planner</h1>
-            <p>Weekend itinerary · Bangladesh Standard Time</p>
+            <p>Your personal event schedule · Bangladesh Standard Time</p>
           </div>
           <details class="export-menu">
             <!-- Nora: Sprint 3 calendar synchronization and exports. -->
@@ -445,10 +460,11 @@
             </div>
           </details>
         </div>
+        <p id="planner-status" class="muted small" role="status" aria-live="polite"></p>
         <!-- Nawshin: Sprint 3 conflict detection; banner remains hidden without a real conflict. -->
         <div id="conflict-alert-banner" class="banner-warning" role="status" hidden>
-          <strong>⚠ Time Collision Detected</strong>
-          <p>Two events overlap. Adjust your plan so you can enjoy both.</p>
+          <strong id="conflict-alert-title">⚠ Time Collision Detected</strong>
+          <div id="conflict-alert-list"></div>
         </div>
         <div id="itinerary-timeline" class="weekend-grid">
           <section class="day-column" aria-labelledby="friday-title">
@@ -932,7 +948,8 @@
           <span class="eyebrow" id="modal-event-category">Category</span>
           <div class="modal-title-row">
             <h2 id="modal-event-title" style="margin:0;">Event Review</h2>
-            <span id="modal-event-verified-badge" class="trust-badge" hidden>✧ Verified</span>
+            <span id="modal-event-verified-badge" class="badge badge-unverified">Not verified</span>
+            <a id="modal-open-event-page" class="btn btn-sm btn-outline" href="#event-detail" data-close-dialog>Open Event Page ↗</a>
           </div>
         </div>
         <button class="btn-icon" data-close-dialog aria-label="Close review dialog">×</button>
@@ -965,13 +982,6 @@
         <div class="review-actions-panel">
           <div id="review-action-selection">
             <span class="field-label">ADMIN REVIEW DECISION</span>
-            <div class="admin-verify-on-approve">
-              <label class="checkbox-label">
-                <input type="checkbox" id="approve-with-verified-badge">
-                <span>Also issue authenticated ✧ Verified trust badge on approval</span>
-              </label>
-              <input type="text" id="approve-verify-source" placeholder="Optional verification source URL or proof note" maxlength="500" hidden>
-            </div>
             <div class="admin-button-group">
               <button type="button" class="btn btn-primary" id="btn-approve-event">✓ Approve & Publish</button>
               <button type="button" class="btn btn-outline" id="btn-request-revision">⚠ Request Revision</button>
@@ -979,15 +989,6 @@
             </div>
           </div>
           <div id="admin-published-actions" hidden>
-            <div class="admin-control-block">
-              <span class="field-label">AUTHENTICATED TRUST BADGE</span>
-              <p id="admin-verified-status-text" class="muted small" style="margin:4px 0 8px;"></p>
-              <div class="admin-verify-controls">
-                <input type="text" id="admin-verify-source" placeholder="Verification source URL or proof note (optional)" maxlength="500">
-                <button type="button" class="btn btn-sm btn-primary" id="btn-toggle-verified">✧ Issue Verified Badge</button>
-              </div>
-            </div>
-            <hr class="divider">
             <div class="admin-control-block">
               <span class="field-label">LIVE STATUS &amp; DETAILS (NOTIFIES FOLLOWERS)</span>
               <div class="form-grid" style="margin-top:8px;">

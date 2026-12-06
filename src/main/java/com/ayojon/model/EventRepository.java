@@ -1,5 +1,6 @@
 package com.ayojon.model;
 
+import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
@@ -64,27 +65,36 @@ public class EventRepository {
             ) cl ON cl.event_id = e.event_id
             """;
 
-    private final RowMapper<Event> mapper = (row, index) -> new Event(
-            row.getInt("event_id"),
-            row.getInt("organizer_id"),
-            row.getString("organizer_name"),
-            row.getString("category_name"),
-            row.getString("venue_name"),
-            row.getString("area_name"),
-            row.getString("title"),
-            row.getString("description"),
-            row.getString("start_time"),
-            row.getString("end_time"),
-            row.getString("ticket_url"),
-            row.getString("status"),
-            row.getString("created_at"),
-            row.getString("latest_decision"),
-            row.getString("latest_note"),
-            row.getString("poster_url"),
-            row.getString("venue_address"),
-            row.getObject("latitude", Double.class),
-            row.getObject("longitude", Double.class),
-            row.getBoolean("is_verified"));
+    private final RowMapper<Event> mapper = (row, index) -> toEvent(row);
+
+    static Event toEvent(ResultSet row) throws SQLException {
+        return new Event(
+                row.getInt("event_id"),
+                row.getInt("organizer_id"),
+                row.getString("organizer_name"),
+                row.getString("category_name"),
+                row.getString("venue_name"),
+                row.getString("area_name"),
+                row.getString("title"),
+                row.getString("description"),
+                row.getString("start_time"),
+                row.getString("end_time"),
+                row.getString("ticket_url"),
+                row.getString("status"),
+                row.getString("created_at"),
+                row.getString("latest_decision"),
+                row.getString("latest_note"),
+                row.getString("poster_url"),
+                row.getString("venue_address"),
+                toDouble(row, "latitude"),
+                toDouble(row, "longitude"),
+                row.getBoolean("is_verified"));
+    }
+
+    private static Double toDouble(ResultSet row, String column) throws SQLException {
+        BigDecimal value = row.getBigDecimal(column);
+        return value != null ? value.doubleValue() : null;
+    }
 
     public List<Event> findByOrganizerId(int organizerId) {
         return jdbc.query(BASE_SELECT + " WHERE e.organizer_id = ? ORDER BY e.created_at DESC",

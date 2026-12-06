@@ -69,11 +69,15 @@ function renderOrganizerCard(event) {
   const isApproved = event.status === 'PUBLISHED';
   const isRejected = event.status === 'CANCELLED';
 
+  const verifiedBadge = event.verified
+    ? '<span class="trust-badge">✧ Verified</span>'
+    : '<span class="badge badge-unverified">Not verified</span>';
+
   if (isApproved) {
-    statusBadge = `<span class="status-badge status-approved">✓ Published</span>${event.verified ? ' <span class="trust-badge">✧ Verified</span>' : ''}`;
+    statusBadge = `<span class="status-badge status-approved">✓ Published</span> ${verifiedBadge}`;
     editBtn = `<button type="button" class="btn btn-sm btn-outline" data-edit-id="${event.eventId}">Update Time / Venue / Status ↗</button>`;
   } else if (isRejected) {
-    statusBadge = `<span class="status-badge status-rejected">✕ Rejected</span>`;
+    statusBadge = `<span class="status-badge status-rejected">✕ Rejected</span> ${verifiedBadge}`;
     if (event.latestNote) {
       revisionBox = `
         <div class="review-feedback-box feedback-rejected">
@@ -83,7 +87,7 @@ function renderOrganizerCard(event) {
     }
   } else if (isRevision) {
     const feedback = event.latestNote.replace(/^\[REVISION\]\s*/, '');
-    statusBadge = `<span class="status-badge status-revision">⚠ Revision Requested</span>`;
+    statusBadge = `<span class="status-badge status-revision">⚠ Revision Requested</span> ${verifiedBadge}`;
     revisionBox = `
       <div class="review-feedback-box feedback-revision">
         <strong>Admin requested revisions:</strong>
@@ -91,9 +95,9 @@ function renderOrganizerCard(event) {
       </div>`;
     editBtn = `<button type="button" class="btn btn-sm btn-outline" data-edit-id="${event.eventId}">Edit & Resubmit ↗</button>`;
   } else if (isResubmitted) {
-    statusBadge = `<span class="status-badge status-resubmitted">⟳ Resubmitted · Pending Review</span>`;
+    statusBadge = `<span class="status-badge status-resubmitted">⟳ Resubmitted · Pending Review</span> ${verifiedBadge}`;
   } else {
-    statusBadge = `<span class="status-badge status-pending">⏳ Pending Review</span>`;
+    statusBadge = `<span class="status-badge status-pending">⏳ Pending Review</span> ${verifiedBadge}`;
   }
 
   const startDate = event.startTime ? new Date(event.startTime).toLocaleString('en-US', {

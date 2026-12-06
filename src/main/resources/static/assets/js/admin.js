@@ -69,7 +69,10 @@ export async function loadPendingApprovals() {
           <td>${escapeHtml(event.organizerName || 'Organizer')}</td>
           <td>${escapeHtml(submittedDate)}</td>
           <td>
-            <button type="button" class="btn btn-sm btn-primary" data-action="review-event" data-id="${event.eventId}">Review ↗</button>
+            <div class="action-buttons-row" style="margin:0;">
+              <button type="button" class="btn btn-sm btn-primary" data-action="review-event" data-id="${event.eventId}">Review ↗</button>
+              <a class="btn btn-sm btn-outline" href="#event-detail?id=${event.eventId}">Event Page ↗</a>
+            </div>
           </td>
         </tr>`;
     }).join('');
@@ -123,7 +126,9 @@ export async function loadAllOrganizerEvents() {
         statusTag = `<span class="status-badge status-pending">⏳ Pending Review</span>`;
       }
 
-      const verifiedTag = event.verified ? '<span class="trust-badge" style="margin-left:6px;">✧ Verified</span>' : '';
+      const verifiedTag = event.verified
+        ? '<span class="trust-badge" style="margin-left:6px;">✧ Verified</span>'
+        : '<span class="badge badge-unverified" style="margin-left:6px;">Not verified</span>';
       return `
         <tr>
           <td>
@@ -135,7 +140,10 @@ export async function loadAllOrganizerEvents() {
           <td>${escapeHtml(event.organizerName || 'Organizer')}</td>
           <td>${statusTag}</td>
           <td>
-            <button type="button" class="btn btn-sm btn-outline" data-action="inspect-event" data-id="${event.eventId}">Details ↗</button>
+            <div class="action-buttons-row" style="margin:0;">
+              <button type="button" class="btn btn-sm btn-outline" data-action="inspect-event" data-id="${event.eventId}">Details ↗</button>
+              <a class="btn btn-sm btn-outline" href="#event-detail?id=${event.eventId}">Event Page ↗</a>
+            </div>
           </td>
         </tr>`;
     }).join('');
@@ -298,7 +306,15 @@ export async function openReviewModal(event) {
 
   $('#modal-event-title').textContent = event.title || 'Untitled Event';
   const modalVerified = $('#modal-event-verified-badge');
-  if (modalVerified) modalVerified.hidden = !event.verified;
+  if (modalVerified) {
+    modalVerified.textContent = event.verified ? '✧ Verified' : 'Not verified';
+    modalVerified.className = event.verified ? 'trust-badge' : 'badge badge-unverified';
+    modalVerified.hidden = false;
+  }
+  const modalEventPageLink = $('#modal-open-event-page');
+  if (modalEventPageLink) {
+    modalEventPageLink.href = `#event-detail?id=${event.eventId}`;
+  }
   $('#modal-event-organizer').textContent = event.organizerName || 'Unknown';
   $('#modal-event-category').textContent = event.categoryName || 'General';
   $('#modal-event-venue').textContent = event.venueName ? `${event.venueName} (${event.areaName || ''})` : 'TBD';
@@ -352,28 +368,6 @@ export async function openReviewModal(event) {
   if (publishedActions) {
     publishedActions.hidden = isDraft;
     if (!isDraft) {
-      const verifyBtn = $('#btn-toggle-verified');
-      const verifyText = $('#admin-verified-status-text');
-      const verifySource = $('#admin-verify-source');
-      if (verifySource) verifySource.value = '';
-      if (event.verified) {
-        if (verifyText) verifyText.textContent = 'This event currently holds an authenticated Verified trust badge.';
-        if (verifyBtn) {
-          verifyBtn.textContent = 'Revoke Verified Badge';
-          verifyBtn.className = 'btn btn-sm btn-outline btn-danger-outline';
-          verifyBtn.disabled = false;
-        }
-      } else {
-        const canVerify = event.status === 'PUBLISHED';
-        if (verifyText) verifyText.textContent = canVerify
-          ? 'Not verified yet. Issue an authenticated Verified trust badge after confirming details.'
-          : 'Only PUBLISHED events can receive a Verified trust badge.';
-        if (verifyBtn) {
-          verifyBtn.textContent = '✧ Issue Verified Badge';
-          verifyBtn.className = 'btn btn-sm btn-primary';
-          verifyBtn.disabled = !canVerify;
-        }
-      }
       if ($('#admin-edit-start')) $('#admin-edit-start').value = event.startTime ? event.startTime.replace(' ', 'T').slice(0, 16) : '';
       if ($('#admin-edit-end')) $('#admin-edit-end').value = event.endTime ? event.endTime.replace(' ', 'T').slice(0, 16) : '';
       if ($('#admin-edit-venue')) $('#admin-edit-venue').value = event.venueName || '';
@@ -381,13 +375,6 @@ export async function openReviewModal(event) {
       if ($('#admin-edit-address')) $('#admin-edit-address').value = event.venueAddress || event.venueName || '';
       if ($('#admin-edit-status')) $('#admin-edit-status').value = event.status || 'PUBLISHED';
     }
-  }
-  const approveCheckbox = $('#approve-with-verified-badge');
-  const approveSource = $('#approve-verify-source');
-  if (approveCheckbox) approveCheckbox.checked = false;
-  if (approveSource) {
-    approveSource.value = '';
-    approveSource.hidden = true;
   }
 
   modal.showModal();
@@ -422,53 +409,23 @@ export function initAdminView() {
 
   let selectedDecision = null;
 
-  $('#approve-with-verified-badge')?.addEventListener('change', e => {
-    const sourceInput = $('#approve-verify-source');
-    if (sourceInput) sourceInput.hidden = !e.target.checked;
-  });
-
   $('#btn-approve-event')?.addEventListener('click', async () => {
     if (!currentReviewEvent) return;
     if (!confirm(`Are you sure you want to APPROVE "${currentReviewEvent.title}" and publish it?`)) return;
-
-    const verify = Boolean($('#approve-with-verified-badge')?.checked);
-    const sourceUrl = $('#approve-verify-source')?.value?.trim() || null;
 
     try {
       await api(`/api/admin/events/${currentReviewEvent.eventId}/review`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision: 'APPROVED', note: 'Approved by admin', verify, sourceUrl })
+        body: JSON.stringify({ decision: 'APPROVED', note: 'Approved by admin' })
       });
-      toast(verify
-        ? `Event "${currentReviewEvent.title}" approved, published, and Verified badge issued!`
-        : `Event "${currentReviewEvent.title}" has been approved and published!`);
+      toast(`Event "${currentReviewEvent.title}" has been approved and published!`);
       modal.close();
       await loadDashboardStats();
       await loadPendingApprovals();
       await loadAllOrganizerEvents();
     } catch (err) {
       toast(err.message || 'Could not approve event.');
-    }
-  });
-
-  $('#btn-toggle-verified')?.addEventListener('click', async () => {
-    if (!currentReviewEvent) return;
-    const nextVerified = !currentReviewEvent.verified;
-    const sourceUrl = $('#admin-verify-source')?.value?.trim() || null;
-    try {
-      const res = await api(`/api/admin/events/${currentReviewEvent.eventId}/verify`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ verified: nextVerified, sourceUrl })
-      });
-      toast(res?.message || (nextVerified ? 'Verified badge issued.' : 'Verified badge revoked.'));
-      currentReviewEvent = { ...currentReviewEvent, verified: Boolean(res?.verified) };
-      await openReviewModal(currentReviewEvent);
-      await loadAllOrganizerEvents();
-      await loadDashboardStats();
-    } catch (err) {
-      toast(err.message || 'Could not update Verified trust badge.');
     }
   });
 
