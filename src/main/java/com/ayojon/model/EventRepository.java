@@ -106,6 +106,12 @@ public class EventRepository {
                 .stream().findFirst();
     }
 
+    /** Just who owns an event, any status. A light lookup for ownership checks (e.g. F3: you can't report your own listing). */
+    public Optional<Integer> findOrganizerId(int eventId) {
+        return jdbc.query("SELECT organizer_id FROM event WHERE event_id = ?",
+                (row, index) -> row.getInt(1), eventId).stream().findFirst();
+    }
+
     @Transactional
     public void create(int organizerId, String categoryName, String venueName,
                        String venueAddress, String areaName, double latitude, double longitude,

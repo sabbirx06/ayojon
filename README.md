@@ -13,3 +13,7 @@ For F4, apply the demo sponsor voucher seed at the end of
 [schema.sql](src/main/resources/schema.sql) to an existing database. To try it,
 sign in, open a sample event from **Events**, claim the voucher, and check
 **Your rewards** on your profile. The demo code is illustrative.
+
+For F3 (dispute reports), run the `uq_dispute_report_open` unique index statement in
+[schema.sql](src/main/resources/schema.sql) once on an existing database. It is safe to run again and
+stops a user from filing the same open report twice. F2 (calendar export) needs no database change.

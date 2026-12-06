@@ -16,6 +16,10 @@ with Spring MVC JSON controllers and browser-rendered HTML views.
 | Controller | `controller/EventController.java`, `controller/EventFollowController.java`, `controller/NotificationController.java`, `controller/ReviewController.java` | Handle `/api/events` search/submissions/live updates, `/api/events/{id}/follow` subscriptions, `/api/events/{id}/reviews` post-attendance reviews, and `/api/notifications` + `/stream` SSE push. |
 | Controller | `controller/CollectionController.java`, `controller/TrendingController.java` | Handle `/api/collections` URLs (only your own collections can change) and `GET /api/events/trending`. |
 | Controller | `controller/AdminController.java` | Handle `/api/admin` URLs for admin review of events, authenticated Verified trust badges, live event status/detail updates, users, and disputes. |
+| Model | `model/CalendarEvent.java`, `model/CalendarExport.java`, `model/CalendarRepository.java` | Calendar export (F2): the published events a user saved, and the pure text formatting of the `.ics` and CSV files. |
+| Model | `model/DisputeReason.java`, `model/DisputeRepository.java`, `model/DisputeReport.java` | Dispute reports (F3): the fixed list of reasons, and the parameterized SQL to file, count and list reports. |
+| Controller | `controller/CalendarController.java`, `controller/DisputeController.java` | Handle `GET /api/calendar/export` (file download) and `POST /api/disputes`, `GET /api/disputes/mine`. |
+| View | `assets/js/calendar-export.js`, `assets/js/disputes.js` | The Planner's Export to Calendar menu, the event page's Add to calendar links, and the Report dialog. |
 | View | `resources/static/index.html`, `styles.css`, `assets/js/auth.js`, `assets/js/profile.js`, `assets/js/notifications.js` | Display the interface, submit user actions, manage real-time SSE notifications, and render controller responses. |
 | View | `assets/js/discover.js`, `assets/js/event-detail.js`, `assets/js/event-format.js` | Discover search and filters (F5), Verified trust badge display, Follow Event Updates, and the event detail page (F6). |
 | View | `assets/js/event-card.js`, `assets/js/bookmarks.js`, `assets/js/saved-page.js`, `assets/js/trending.js`, `assets/js/saved.js` | The shared event card with its ♡ button, the Saved page and collection picker (F9), and Trending on the Events page (F8). |
@@ -100,6 +104,31 @@ because Dhaka events often store the neighbourhood (e.g. Gulshan) as the area.
 The detail page only lets its newest request change the screen. Navigating
 away, or opening a missing or invalid id, cancels the pending request, so a
 slow response can't replace a newer page or change another page's title.
+
+## Calendar export (F2) and dispute reports (F3)
+
+| URL (login required) | Returns |
+| --- | --- |
+| `GET /api/calendar/export?format=ics` or `csv` | A file download of the events you saved (any collection) that have not ended yet, soonest first (at most 500). |
+| `GET /api/calendar/export?format=ics&collectionId=5` | Only that collection. Someone else's collection answers 404, like a missing one. |
+| `GET /api/calendar/export?format=ics&eventId=12` | One published event (the event page buttons). Drafts and cancelled events answer 404. |
+| `POST /api/disputes` `{eventId, reason, details}` (CSRF token) | `201` with `{reportId, status:"PENDING"}`. `reason` is one of `SPAM`, `COUNTERFEIT`, `INACCURATE_VENUE`, `MISLEADING`, `SAFETY`, `OTHER`; `details` is 10 to 1000 characters. |
+| `GET /api/disputes/mine` | The signed-in user's own reports with their status, newest first. |
+
+**Calendar files.** `.ics` follows RFC 5545 (CRLF lines folded at 75 octets, escaped text, a stable `UID`
+per event and a `SEQUENCE` that grows with each logged change, so importing again updates an event instead of
+duplicating it). Times are written as `Asia/Dhaka` local times with a VTIMEZONE block. The CSV uses the columns
+Google Calendar's CSV import expects (`Subject, Start Date, Start Time, ...`). Cells that start with `=`, `+`, `-`
+or `@` get a leading apostrophe so a spreadsheet never runs them as formulas. Ticket links are written only when
+they are plain `http(s)` links. The event page's "Google Calendar" link is built in the browser from the event
+(`googleCalendarUrl` in `calendar-export.js`).
+
+**Dispute rules.** The reporter is always the signed-in account. Only a listing people can see can be reported
+(published, or cancelled after it was public); drafts and rejected submissions answer 404. Organizers cannot report
+their own listing (403). A user may have one open report (PENDING or UNDER_REVIEW) per event (409), enforced by the
+`uq_dispute_report_open` unique index in `schema.sql` as well as in the controller, and at most 10 reports per
+24 hours (429). Admins see reports in the existing Admin panel, Dispute Reports tab
+(`/api/admin/disputes`), where they resolve or dismiss them.
 
 Attendance endpoints:
 

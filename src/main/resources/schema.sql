@@ -118,6 +118,12 @@ CREATE TABLE IF NOT EXISTS dispute_report (
     created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP
 );
 
+-- F3 (Nora): a user can have only one open report per event, even if they double-click Submit.
+-- Safe to run again on an existing database.
+CREATE UNIQUE INDEX IF NOT EXISTS uq_dispute_report_open
+    ON dispute_report (reporter_id, event_id)
+    WHERE status IN ('PENDING', 'UNDER_REVIEW');
+
 -- 13. Event Verification Log
 CREATE TABLE IF NOT EXISTS event_verification (
     verification_id SERIAL PRIMARY KEY,

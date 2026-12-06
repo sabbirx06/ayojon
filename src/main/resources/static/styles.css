@@ -916,3 +916,17 @@ form label.checkbox-label, .picker-list .checkbox-label { display: flex; flex-di
 .picker-new { display: grid; gap: 10px; padding-top: 16px; border-top: 1px solid var(--line); }
 .form-error { min-height: 1em; margin: 10px 0; color: #fca5a5; font-size: 12px; }
 #collection-form .btn { margin-top: 6px; }
+
+/* --- COMPONENT: calendar export (F2) and dispute reports (F3), Nora --- */
+.export-menu > .card { width: min(290px, calc(100vw - 32px)); }
+.export-menu .export-scope { display: grid; gap: 6px; margin-bottom: 10px; font-size: 11px; color: var(--muted); }
+.export-menu button { width: 100%; text-align: left; }
+.export-menu .export-link { display: flex; align-items: center; min-height: 44px; font-size: 12px; color: var(--gold); }
+.calendar-add { margin-top: 15px; padding-top: 15px; border-top: 1px solid var(--line); }
+.calendar-add-links { display: flex; flex-wrap: wrap; gap: 4px 18px; }
+.calendar-add .muted { margin: 4px 0 0; }
+.dispute-history { margin-top: 18px; padding-top: 16px; border-top: 1px solid var(--line); }
+.dispute-history h3 { margin: 0 0 8px; font-size: 13px; }
+.dispute-history ul { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; }
+.dispute-history li { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4px 12px; font-size: 12px; }
+#dispute-form .muted.small { margin: 6px 0 0; }

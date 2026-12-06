@@ -357,6 +357,15 @@
                   <button disabled>+ Add to Plan</button>
                 </div>
                 <button id="event-save-collection" class="text-link" type="button" disabled>▤ Save to a collection…</button>
+                <!-- Nora: Sprint 3 calendar export (F2), wired by calendar-export.js. -->
+                <div id="event-calendar" class="calendar-add" hidden>
+                  <span class="field-label">ADD TO CALENDAR</span>
+                  <div class="calendar-add-links">
+                    <a id="event-gcal-link" class="text-link" target="_blank" rel="noopener">Google Calendar ↗</a>
+                    <button id="event-ics-btn" class="text-link" type="button">Download .ics</button>
+                  </div>
+                  <p id="event-calendar-feedback" class="muted small" role="status" aria-live="polite"></p>
+                </div>
               </div>
               <!-- Sabbir: Sprint 2 points and sponsor vouchers. -->
               <div id="event-voucher-box" class="card voucher-box" hidden>
@@ -469,13 +478,19 @@
             <h1 id="planner-title">Planner</h1>
             <p>Weekend itinerary · Bangladesh Standard Time</p>
           </div>
-          <details class="export-menu">
-            <!-- Nora: Sprint 3 calendar synchronization and exports. -->
+          <details id="calendar-export-menu" class="export-menu">
+            <!-- Nora: Sprint 3 calendar export (F2), wired by calendar-export.js to GET /api/calendar/export. -->
             <summary id="btn-export-calendar" class="btn btn-outline">Export to Calendar ↓</summary>
             <div class="card">
-              <button disabled>Google Calendar ↗</button>
-              <button disabled>Download .ics</button>
-              <p class="muted small">Available when your planner is connected.</p>
+              <label class="export-scope">Events to export
+                <select id="export-scope">
+                  <option value="">All my saved upcoming events</option>
+                </select>
+              </label>
+              <button id="export-ics" type="button">Download .ics</button>
+              <button id="export-csv" type="button">Download CSV</button>
+              <a id="export-google" class="export-link" href="https://calendar.google.com/calendar/u/0/r/settings/export" target="_blank" rel="noopener">Import in Google Calendar ↗</a>
+              <p id="export-feedback" class="muted small" role="status" aria-live="polite">The .ics file opens in Google Calendar, Apple Calendar and Outlook. In Google Calendar choose Import and pick the file.</p>
             </div>
           </details>
         </div>
@@ -939,23 +954,33 @@
         <h2 id="dispute-title">Report an event</h2>
         <button class="btn-icon" data-close-dialog aria-label="Close report dialog">×</button>
       </div>
-      <p class="muted">Reporting is coming soon; this form does not send a report.</p>
-      <form id="dispute-form">
-        <fieldset disabled>
-          <legend class="sr-only">Report listing form preview</legend>
-          <label>Reason<select name="reason">
-              <option>Misleading information</option>
-              <option>Spam or duplicate listing</option>
-              <option>Safety concern</option>
-              <option>Other</option>
+      <p class="muted">Reporting: <strong id="dispute-event-name">this listing</strong>. An Ayojon admin will review your report.</p>
+      <form id="dispute-form" novalidate>
+        <fieldset id="dispute-fieldset">
+          <legend class="sr-only">Report listing form</legend>
+          <label>What is the problem?
+            <select name="reason" required>
+              <option value="">Choose a reason</option>
+              <option value="SPAM">Spam or duplicate listing</option>
+              <option value="COUNTERFEIT">Counterfeit or fake listing</option>
+              <option value="INACCURATE_VENUE">Inaccurate venue details</option>
+              <option value="MISLEADING">Misleading information</option>
+              <option value="SAFETY">Safety concern</option>
+              <option value="OTHER">Other</option>
             </select>
           </label>
-          <label>Tell us a little more<textarea name="details" rows="4">
-            </textarea>
+          <label>Tell us a little more
+            <textarea name="details" rows="4" maxlength="1000" required placeholder="What is wrong? For a venue problem, say what the correct address or place is."></textarea>
           </label>
-          <button class="btn btn-primary" type="submit">Submit report</button>
+          <p class="muted small"><span id="dispute-count">0</span> / 1000 characters · at least 10</p>
+          <p id="dispute-feedback" class="form-error" role="alert"></p>
+          <button id="dispute-submit" class="btn btn-primary" type="submit">Submit report</button>
         </fieldset>
       </form>
+      <div id="dispute-history" class="dispute-history" hidden>
+        <h3>Your reports for this event</h3>
+        <ul id="dispute-history-list"></ul>
+      </div>
     </dialog>
     <dialog id="notifications-modal" class="modal-lg" aria-labelledby="notifications-title">
       <div class="dialog-heading">
