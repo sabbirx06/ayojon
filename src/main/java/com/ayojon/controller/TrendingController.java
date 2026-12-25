@@ -6,12 +6,10 @@ import java.util.List;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-/*
- * F8 trending events: upcoming published events ranked by how many different users saved them in
- * the last 7 days (any collection). Needs a login, like the rest of /api/events.
- */
+/** F8 (Tasnia): the upcoming events that the most different users saved in the last 7 days. */
 @RestController
 public class TrendingController {
+
     static final int TRENDING_LIMIT = 12;
 
     private final CollectionRepository collections;

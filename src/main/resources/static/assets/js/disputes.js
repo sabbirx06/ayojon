@@ -1,137 +1,166 @@
+/* F14 (Nora): the "Report listing" form on the event page.
+   Admins see the reports in the Admin Panel (admin.js). */
 import { $, escapeHtml, api, toast } from './shared.js';
 
-/* --- VIEW: dispute reports (Nora, Sprint 3, F3) ---
- * The "Report listing / flag spam" button on the event page opens #dispute-modal. The form sends
- * POST /api/disputes (DisputeController); admins then handle it in the Admin panel's Dispute Reports tab.
- */
-export const MIN_DETAILS = 10;
-export const MAX_DETAILS = 1000;
+const MIN_DETAILS = 10;
+const MAX_DETAILS = 1000;
 
 const STATUS_TEXT = {
   PENDING: 'Waiting for review',
   UNDER_REVIEW: 'Being reviewed',
   RESOLVED: 'Resolved',
-  DISMISSED: 'Closed without action'
+  DISMISSED: 'Closed without action',
 };
-const isOpen = status => status === 'PENDING' || status === 'UNDER_REVIEW';
 
-/** The problem with the form values, or null if they can be sent. Mirrors DisputeController's checks. */
-export function validateReport({reason, details}) {
+const form = $('#dispute-form');
+let reportedEvent = null; // the event that is open on the event page
+
+// ==================== Open the form ====================
+
+/** Empties the form and shows the user's earlier reports about this event. */
+async function prepareForm() {
+  const event = reportedEvent;
+  form.reset();
+  showCharacterCount();
+  showMessage('');
+  showEarlierReports([]);
+
+  if (!event) {
+    $('#dispute-event-name').textContent = 'this listing';
+    lockForm('Open an event page to report a listing.');
+    return;
+  }
+  $('#dispute-event-name').textContent = event.title;
+  $('#dispute-fieldset').disabled = false;
+
+  try {
+    const allReports = await api('/api/disputes/mine');
+    if (event !== reportedEvent) return; // the user opened another event
+
+    const reports = allReports.filter((report) => report.eventId === event.id);
+    showEarlierReports(reports);
+    if (reports.some(isOpen)) {
+      lockForm('You already have an open report for this event. An admin will review it soon.');
+    }
+  } catch {
+    // The form works without the earlier reports. The server also refuses a second open report.
+  }
+}
+
+function isOpen(report) {
+  return report.status === 'PENDING' || report.status === 'UNDER_REVIEW';
+}
+
+function lockForm(message) {
+  $('#dispute-fieldset').disabled = true;
+  showMessage(message);
+}
+
+function showEarlierReports(reports) {
+  let html = '';
+  for (const report of reports) {
+    const status = STATUS_TEXT[report.status] || report.status;
+    html += `
+      <li>
+        <strong>${escapeHtml(report.reason)}</strong>
+        <span class="muted small">${escapeHtml(status)} · ${escapeHtml(reportDate(report.createdAt))}</span>
+      </li>`;
+  }
+  $('#dispute-history-list').innerHTML = html;
+  $('#dispute-history').hidden = reports.length === 0;
+}
+
+/** The database sends "2026-12-06 09:48:12.5" in UTC. "Z" at the end means UTC. */
+function reportDate(value) {
+  if (!value) return '';
+  const date = new Date(`${value.replace(' ', 'T')}Z`);
+  return date.toLocaleDateString('en-GB', {
+    timeZone: 'Asia/Dhaka',
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+  });
+}
+
+// ==================== Send the form ====================
+
+/** Returns the problem as text, or null if the form is fine. The server checks the same rules. */
+export function validateReport({ reason, details }) {
   if (!reason) return 'Choose a reason for your report.';
-  const text = (details || '').trim();
-  if (text.length < MIN_DETAILS || text.length > MAX_DETAILS) {
+
+  const length = details.trim().length;
+  if (length < MIN_DETAILS || length > MAX_DETAILS) {
     return `Please describe the problem in ${MIN_DETAILS}–${MAX_DETAILS} characters.`;
   }
   return null;
 }
 
-// Dispute times come from the database as "2026-12-06 09:48:12.5" with no zone (UTC, like check-ins).
-function reportDate(raw) {
-  const date = new Date(`${String(raw || '').replace(' ', 'T')}Z`);
-  return Number.isNaN(date.getTime()) ? '' : date.toLocaleDateString('en-GB', {timeZone: 'Asia/Dhaka', day: 'numeric', month: 'short', year: 'numeric'});
+async function sendReport(submitEvent) {
+  submitEvent.preventDefault(); // stop the browser from reloading the page
+  if (!reportedEvent) return;
+
+  const reason = form.elements.reason.value;
+  const details = form.elements.details.value;
+  const problem = validateReport({ reason, details });
+  if (problem) {
+    showMessage(problem);
+    return;
+  }
+
+  const button = $('#dispute-submit');
+  button.disabled = true;
+  showMessage('Sending your report…');
+  try {
+    const answer = await api('/api/disputes', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ eventId: reportedEvent.id, reason, details: details.trim() }),
+    });
+    form.reset();
+    showMessage('');
+    $('#dispute-modal').close();
+    toast(answer.message);
+  } catch (error) {
+    showError(error);
+  } finally {
+    button.disabled = false;
+  }
 }
 
-const form = $('#dispute-form');
-let target = null;      // the event open on the detail page: {id, title}
-let sending = false;
-
-function setFeedback(message) {
-  $('#dispute-feedback').textContent = message || '';
+function showError(error) {
+  if (error.status === 401) {
+    $('#dispute-modal').close();
+    location.hash = '#login';
+    return;
+  }
+  showMessage(error.message);
+  if (error.status === 409) prepareForm(); // already reported: show that report
 }
 
-function updateCount() {
+// ==================== Small helpers ====================
+
+function showMessage(text) {
+  $('#dispute-feedback').textContent = text;
+}
+
+function showCharacterCount() {
   $('#dispute-count').textContent = form.elements.details.value.length;
 }
 
-function lock(locked, message) {
-  $('#dispute-fieldset').disabled = locked;
-  if (message) setFeedback(message);
-}
+// ==================== Buttons ====================
 
-function renderHistory(reports) {
-  const box = $('#dispute-history');
-  box.hidden = !reports.length;
-  $('#dispute-history-list').innerHTML = reports.map(report => `
-    <li>
-      <strong>${escapeHtml(report.reason)}</strong>
-      <span class="muted small">${escapeHtml(STATUS_TEXT[report.status] || report.status)} · ${escapeHtml(reportDate(report.createdAt))}</span>
-    </li>`).join('');
-}
+form.addEventListener('submit', sendReport);
+form.elements.details.addEventListener('input', showCharacterCount);
 
-// Opens fresh: empty form, and the user's earlier reports for this event. An open report blocks a second one.
-async function prepare() {
-  const event = target;
-  form.reset();
-  updateCount();
-  setFeedback('');
-  renderHistory([]);
-  $('#dispute-event-name').textContent = event ? event.title : 'this listing';
-  if (!event) {
-    lock(true, 'Open an event page to report a listing.');
-    return;
-  }
-  lock(false);
-  try {
-    const mine = (await api('/api/disputes/mine')).filter(report => report.eventId === event.id);
-    if (target !== event) return;
-    renderHistory(mine);
-    if (mine.some(report => isOpen(report.status))) {
-      lock(true, 'You already have an open report for this event. An admin will review it soon.');
-    }
-  } catch {
-    // The form still works without the history; the server also blocks duplicates.
-  }
-}
-
-async function submit(submitEvent) {
-  submitEvent.preventDefault();
-  const event = target;
-  if (sending || !event) return;
-  const values = {reason: form.elements.reason.value, details: form.elements.details.value};
-  const problem = validateReport(values);
-  if (problem) {
-    setFeedback(problem);
-    return;
-  }
-  sending = true;
-  $('#dispute-submit').disabled = true;
-  setFeedback('Sending your report…');
-  try {
-    const result = await api('/api/disputes', {
-      method: 'POST',
-      headers: {'Content-Type': 'application/json'},
-      body: JSON.stringify({eventId: event.id, reason: values.reason, details: values.details.trim()})
-    });
-    form.reset();
-    updateCount();
-    setFeedback('');
-    $('#dispute-modal').close();
-    toast(result?.message || 'Your report was sent to the admins.');
-  } catch (error) {
-    if (error.status === 401) {
-      $('#dispute-modal').close();
-      location.hash = '#login';
-    } else {
-      setFeedback(error.message);
-      if (error.status === 409) prepare(); // already reported: show it and lock the form
-    }
-  } finally {
-    sending = false;
-    $('#dispute-submit').disabled = false;
-  }
-}
-
-form.addEventListener('submit', submit);
-form.elements.details.addEventListener('input', updateCount);
-
-// app.js opens the dialog on this click; this fills it in.
-document.addEventListener('click', event => {
-  if (event.target.closest('[data-dialog="dispute-modal"]')) prepare();
+// app.js opens the window on the same click.
+document.addEventListener('click', (event) => {
+  if (event.target.closest('[data-dialog="dispute-modal"]')) prepareForm();
 });
 
-document.addEventListener('ayojon:eventshown', ({detail}) => {
-  target = {id: detail.event.id, title: detail.event.title};
+/** event-detail.js sends this event after it has loaded an event. */
+document.addEventListener('ayojon:eventshown', ({ detail }) => {
+  reportedEvent = detail.event;
 });
 document.addEventListener('ayojon:viewchange', () => {
-  target = null; // event-detail.js announces the event again once it has loaded
+  reportedEvent = null;
 });

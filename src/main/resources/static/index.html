@@ -131,7 +131,7 @@
         </section>
       </section>
       <!-- ================= VIEW: DISCOVER ================= -->
-      <!-- Tasnia: Sprint 1 search/filtering. Nora: Sprint 2 map. Sabbir: Sprint 3 recommendations. -->
+      <!-- Tasnia: search and filters (F5). Nora: nearby events (F1). Sabbir: recommendations (F19). -->
       <section id="discover-view" class="view-panel container view-spacing" aria-labelledby="discover-title" hidden>
         <div class="page-heading"><h1 id="discover-title">Discover</h1></div>
         <form id="discover-filters" class="filter-panel" aria-label="Filter events">
@@ -298,7 +298,7 @@
                 </div>
                 <p id="event-planner-feedback" class="muted small" role="status" aria-live="polite"></p>
                 <button id="event-save-collection" class="text-link" type="button" disabled>▤ Save to a collection…</button>
-                <!-- Nora: Sprint 3 calendar export (F2), wired by calendar-export.js. -->
+                <!-- Nora: Sprint 3 calendar export (F13), wired by calendar-export.js. -->
                 <div id="event-calendar" class="calendar-add" hidden>
                   <span class="field-label">ADD TO CALENDAR</span>
                   <div class="calendar-add-links">
@@ -432,7 +432,7 @@
             <p>Your personal event schedule · Bangladesh Standard Time</p>
           </div>
           <details id="calendar-export-menu" class="export-menu">
-            <!-- Nora: Sprint 3 calendar export (F2), wired by calendar-export.js to GET /api/calendar/export. -->
+            <!-- Nora: Sprint 3 calendar export (F13), wired by calendar-export.js to GET /api/calendar/export. -->
             <summary id="btn-export-calendar" class="btn btn-outline">Export to Calendar ↓</summary>
             <div class="card">
               <label class="export-scope">Events to export
@@ -453,50 +453,7 @@
           <strong id="conflict-alert-title">⚠ Time Collision Detected</strong>
           <div id="conflict-alert-list"></div>
         </div>
-        <div id="itinerary-timeline" class="weekend-grid">
-          <section class="day-column" aria-labelledby="friday-title">
-            <header>
-              <span class="eyebrow">YOUR WEEKEND</span>
-              <h2 id="friday-title">Friday</h2>
-              <span class="muted small">GMT+6</span>
-            </header>
-            <div id="friday-slots" class="timeline-slots">
-              <div class="timeline-slot">
-                <time>9:00 AM</time>
-                <span>A slow start, perhaps?</span>
-              </div>
-              <div class="timeline-slot">
-                <time>1:00 PM</time>
-                <span>A little room for discovery.</span>
-              </div>
-              <div class="timeline-slot">
-                <time>6:00 PM</time>
-                <span>Let the evening unfold.</span>
-              </div>
-            </div>
-          </section>
-          <section class="day-column" aria-labelledby="saturday-title">
-            <header>
-              <span class="eyebrow">YOUR WEEKEND</span>
-              <h2 id="saturday-title">Saturday</h2>
-              <span class="muted small">GMT+6</span>
-            </header>
-            <div id="saturday-slots" class="timeline-slots">
-              <div class="timeline-slot">
-                <time>9:00 AM</time>
-                <span>Leave space for something new.</span>
-              </div>
-              <div class="timeline-slot">
-                <time>1:00 PM</time>
-                <span>Meet a friend. Make a memory.</span>
-              </div>
-              <div class="timeline-slot">
-                <time>6:00 PM</time>
-                <span>Your next story starts here.</span>
-              </div>
-            </div>
-          </section>
-        </div>
+        <div id="itinerary-timeline" class="weekend-grid"></div>
       </section>
       <!-- ================= VIEW: LEADERBOARD ================= -->
       <section id="leaderboard-view" class="view-panel container view-spacing" aria-labelledby="leaderboard-title" hidden>
@@ -521,7 +478,7 @@
         </div>
       </section>
       <!-- ================= VIEW: PROFILE ================= -->
-      <!-- Existing account identity only. Nawshin: Sprint 2 badges. Sabbir: Sprint 2 points; Sprint 3 radial heat map. -->
+      <!-- Sabbir: account, points and badges (F3), vouchers (F4), heat map (F2) and attendance dashboard (F20). -->
       <section id="profile-view" class="view-panel container view-spacing" aria-labelledby="profile-title" hidden>
         <h1 id="profile-title">Your profile
         </h1>
@@ -592,10 +549,11 @@
         <section class="card content-section" id="profile-rewards">
           <h2>Your rewards</h2>
           <div id="profile-vouchers" aria-live="polite"></div>
+          <a class="text-link" href="#event-detail?demo=1">See the sponsor voucher ↗</a>
         </section>
       </section>
-      <!-- ================= VIEW: ORGANIZER; FORM AND LISTING SLOTS DO NOT MUTATE DATA ================= -->
-      <!-- Nora: Sprint 1 event submission. #event-submission-form is a disabled visual example. -->
+      <!-- ================= VIEW: ORGANIZER ================= -->
+      <!-- Nora: event submission (F16) and changes to a published event (F17), both in organizer.js. -->
       <section id="organizer-view" class="view-panel container view-spacing" aria-labelledby="organizer-title" hidden>
         <div class="page-heading">
           <div>
@@ -677,7 +635,7 @@
         </div>
       </section>
       <!-- ================= VIEW: ADMIN ================= -->
-      <!-- Nawshin: Sprint 1 approvals. Nora: Sprint 3 dispute reporting. Queues are empty placeholders. -->
+      <!-- Nawshin: approvals (F18). Nora: dispute reports (F14). All four tables are filled by admin.js. -->
       <section id="admin-view" class="view-panel container view-spacing" aria-labelledby="admin-title" hidden>
         <div class="page-heading">
           <div>
@@ -832,18 +790,6 @@
           </p>
         </div>
       </section>
-      <!-- Reusable example markup only; templates do not display fictional listings. -->
-      <template id="event-card-template">
-        <article class="event-card">
-          <div class="event-image"><img data-field="image" alt=""><span class="date-chip" data-field="date">Date</span><button class="bookmark-button" type="button" disabled aria-label="Bookmark event">♡</button></div>
-          <div class="event-card-body">
-            <h3><a class="card-link" data-field="link"><span data-field="title">Event title</span></a></h3>
-            <p class="event-location" data-field="venue">Venue · City</p>
-            <div class="event-card-meta"><span class="event-price" data-field="price">Entry price</span><span class="badge badge-verified">Verified</span></div>
-            <div class="card-actions"><button type="button" disabled>+ Plan</button><button type="button" disabled>✓ Check In</button></div>
-          </div>
-        </article>
-      </template>
     </main>
     <!-- GLOBAL: shared footer and dialogs -->
     <footer class="site-footer">

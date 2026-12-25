@@ -1,66 +1,81 @@
+/* F9 and F8 (Tasnia): connects the ♡ buttons, the Saved page and the trending list to the app. */
 import { $ } from './shared.js';
 import { currentUser } from './auth.js';
 import { createBookmarks } from './bookmarks.js';
 import { createTrending } from './trending.js';
 import { createSavedPage } from './saved-page.js';
 
-/* --- WIRING: bookmarks (F9) and trending (F8), Tasnia, Sprint 2 ---
- * Connects the ♡ buttons, the Saved page, the Events page trending list and the
- * event detail page's Bookmark / "Save to a collection" buttons to the rest of the app.
- */
 const getUser = () => currentUser;
-export const bookmarks = createBookmarks({getUser});
-const trending = createTrending({onRendered:() => bookmarks.paint()});
-const saved = createSavedPage({getUser, store:bookmarks});
-let shownEvent = null;      // the published event open on the detail page
-let trendingVisible = false;
+const bookmarks = createBookmarks({ getUser });
+const trending = createTrending({ onRendered: bookmarks.paint });
+const savedPage = createSavedPage({ getUser, store: bookmarks });
+
+let shownEvent = null; // the event that is open on the event page
+let trendingIsOpen = false;
 let trendingTimer;
 
-// Every ♡ button (cards and the detail page) toggles the wishlist.
-document.addEventListener('click', event => {
+// ==================== ♡ buttons ====================
+
+document.addEventListener('click', (event) => {
   const button = event.target.closest('[data-bookmark]');
   if (!button) return;
   event.preventDefault();
-  if (!currentUser) { location.hash = 'login'; return; }
-  bookmarks.toggle(button.dataset.bookmark);
+  if (currentUser) bookmarks.toggle(button.dataset.bookmark);
+  else location.hash = 'login';
 });
 
-function resetDetailButtons() {
-  shownEvent = null;
-  const bookmark = $('#event-bookmark');
-  delete bookmark.dataset.bookmark;
-  bookmark.disabled = true;
-  bookmark.textContent = '♡ Bookmark';
-  bookmark.setAttribute('aria-pressed', 'false');
-  $('#event-save-collection').disabled = true;
-}
+// ==================== The two buttons on the event page ====================
 
-// event-detail.js announces each published event it shows.
-document.addEventListener('ayojon:eventshown', ({detail}) => {
-  shownEvent = {id:detail.event.id, title:detail.event.title};
-  $('#event-bookmark').dataset.bookmark = shownEvent.id;
-  $('#event-bookmark').dataset.title = shownEvent.title;
-  $('#event-save-collection').disabled = false;
+const bookmarkButton = $('#event-bookmark');
+const collectionButton = $('#event-save-collection');
+
+/** event-detail.js sends this event after it has loaded an event. */
+document.addEventListener('ayojon:eventshown', ({ detail }) => {
+  shownEvent = detail.event;
+  bookmarkButton.dataset.bookmark = shownEvent.id;
+  bookmarkButton.dataset.title = shownEvent.title;
+  collectionButton.disabled = false;
   bookmarks.paint();
 });
-$('#event-save-collection').addEventListener('click', () => {
-  if (!currentUser) { location.hash = 'login'; return; }
-  saved.openPicker(shownEvent);
+
+function resetEventButtons() {
+  shownEvent = null;
+  delete bookmarkButton.dataset.bookmark;
+  bookmarkButton.disabled = true;
+  bookmarkButton.textContent = '♡ Bookmark';
+  bookmarkButton.setAttribute('aria-pressed', 'false');
+  collectionButton.disabled = true;
+}
+
+collectionButton.addEventListener('click', () => {
+  if (currentUser) savedPage.openPicker(shownEvent);
+  else location.hash = 'login';
 });
 
-document.addEventListener('ayojon:viewchange', ({detail}) => {
-  resetDetailButtons();
-  trendingVisible = detail.view === 'events';
-  if (trendingVisible) trending.load(); else trending.cancel();
-  if (detail.view === 'saved') saved.show(detail.params); else saved.leave();
+// ==================== When something changes ====================
+
+document.addEventListener('ayojon:viewchange', ({ detail }) => {
+  resetEventButtons();
+
+  trendingIsOpen = detail.view === 'events';
+  if (trendingIsOpen) trending.load();
+  else trending.cancel();
+
+  if (detail.view === 'saved') savedPage.show(detail.params);
+  else savedPage.leave();
 });
 
 document.addEventListener('ayojon:cardsrendered', () => bookmarks.paint());
 document.addEventListener('ayojon:sessionchange', () => bookmarks.refresh());
+
 document.addEventListener('ayojon:bookmarkschange', () => {
-  saved.onBookmarksChange();
-  // A save can move an event up or down the trending list; wait for quick clicks to settle.
+  savedPage.onBookmarksChange();
+
+  // A save can change the ranking. Wait 600 ms, in case the user clicks more than one ♡.
   clearTimeout(trendingTimer);
-  if (trendingVisible) trendingTimer = setTimeout(() => trendingVisible && trending.load({quiet:true}), 600);
+  trendingTimer = setTimeout(() => {
+    if (trendingIsOpen) trending.load({ quiet: true });
+  }, 600);
 });
-resetDetailButtons();
+
+resetEventButtons();

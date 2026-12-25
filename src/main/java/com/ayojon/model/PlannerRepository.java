@@ -11,9 +11,13 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 import org.springframework.transaction.annotation.Transactional;
 
-/** Parameterized SQL for user event planners in {@code itinerary} and {@code itinerary_item}. */
+/**
+ * F10 (Tasnia): all SQL for the planner.
+ * Each user has one row in itinerary (the plan) and one row in itinerary_item for each planned event.
+ */
 @Repository
 public class PlannerRepository {
+
     private static final int MAX_ITEMS = 100;
     private static final int PLANNER_LOCK = 2;
     private static final String DEFAULT_PLAN_NAME = "My Planner";
@@ -25,24 +29,25 @@ public class PlannerRepository {
         this.jdbc = jdbc;
     }
 
+    /** Makes two clicks of the same user wait for each other, so only one plan is created. */
     private void lockUser(int userId) {
         jdbc.query("SELECT pg_advisory_xact_lock(?, ?)", row -> null, PLANNER_LOCK, userId);
     }
 
     public boolean isInPlanner(int userId, int eventId) {
-        Boolean exists = jdbc.queryForObject("""
+        String sql = """
                 SELECT EXISTS (
                     SELECT 1
                     FROM itinerary i
                     JOIN itinerary_item ii ON ii.itinerary_id = i.itinerary_id
                     WHERE i.user_id = ? AND ii.event_id = ?
                 )
-                """, Boolean.class, userId, eventId);
-        return Boolean.TRUE.equals(exists);
+                """;
+        return jdbc.queryForObject(sql, Boolean.class, userId, eventId);
     }
 
     public List<PlannedEvent> findPlannedEventsByUserId(int userId) {
-        return jdbc.query("""
+        String sql = """
                 SELECT e.event_id, e.title, ec.category_name, e.area, e.venue_name,
                        COALESCE(e.start_time, ii.scheduled_start) AS start_time,
                        COALESCE(e.end_time, ii.scheduled_end) AS end_time,
@@ -54,7 +59,8 @@ public class PlannerRepository {
                 WHERE i.user_id = ?
                 ORDER BY COALESCE(e.start_time, ii.scheduled_start) ASC, e.event_id ASC
                 LIMIT ?
-                """, (row, index) -> new PlannedEvent(
+                """;
+        return jdbc.query(sql, (row, rowNumber) -> new PlannedEvent(
                 row.getInt("event_id"),
                 row.getString("title"),
                 row.getString("category_name"),
@@ -66,17 +72,14 @@ public class PlannerRepository {
                 row.getBoolean("is_verified")), userId, MAX_ITEMS);
     }
 
-    /**
-     * Adds an event to the user's itinerary, creating the itinerary row on first add.
-     * Returns {@code true} if newly inserted, {@code false} if already present.
-     */
+    /** Returns true if the event was added, false if it was already in the planner. */
     @Transactional
     public boolean addEvent(int userId, int eventId, LocalDateTime startTime, LocalDateTime endTime) {
         lockUser(userId);
         if (isInPlanner(userId, eventId)) {
             return false;
         }
-        int itineraryId = resolveOrCreateItineraryId(userId, startTime);
+        int itineraryId = findOrCreatePlan(userId, startTime);
         try {
             jdbc.update("""
                     INSERT INTO itinerary_item(itinerary_id, event_id, scheduled_start, scheduled_end)
@@ -101,7 +104,8 @@ public class PlannerRepository {
         return deleted > 0;
     }
 
-    private int resolveOrCreateItineraryId(int userId, LocalDateTime startTime) {
+    /** The user's plan. It is created the first time the user plans an event. */
+    private int findOrCreatePlan(int userId, LocalDateTime startTime) {
         List<Integer> existing = jdbc.query(
                 "SELECT itinerary_id FROM itinerary WHERE user_id = ? ORDER BY itinerary_id ASC LIMIT 1",
                 (row, index) -> row.getInt("itinerary_id"),
@@ -110,14 +114,11 @@ public class PlannerRepository {
             return existing.getFirst();
         }
         LocalDate planDate = startTime != null ? startTime.toLocalDate() : LocalDate.now(DHAKA);
-        Integer created = jdbc.queryForObject("""
+        String sql = """
                 INSERT INTO itinerary(user_id, plan_name, plan_date)
                 VALUES (?, ?, ?)
                 RETURNING itinerary_id
-                """, Integer.class, userId, DEFAULT_PLAN_NAME, Date.valueOf(planDate));
-        if (created == null) {
-            throw new IllegalStateException("Failed to create planner itinerary.");
-        }
-        return created;
+                """;
+        return jdbc.queryForObject(sql, Integer.class, userId, DEFAULT_PLAN_NAME, Date.valueOf(planDate));
     }
 }

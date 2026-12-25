@@ -1,16 +1,31 @@
-import { $, $$, escapeHtml, toast, api } from './shared.js';
+/* F16 and F17 (Nora): the Organizer Hub.
+     F16: submit a new event, or fix a draft and send it again
+     F17: change the time, venue or status of a published event, or cancel it
+   The list also shows the review status of each event (F18, Nawshin). */
+import { $, escapeHtml, toast, api } from './shared.js';
 import { currentUser } from './auth.js';
+import { safeUrl } from './event-format.js';
 
-let editingEventId = null;
-let editingEventStatus = 'DRAFT';
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
+
+// These cannot change after an event is published.
+const LOCKED_FIELDS = ['title', 'category', 'ticketUrl', 'posterUrl', 'description'];
+
+let editedEvent = null; // the event being edited, or null when submitting a new one
+
+function isOrganizer() {
+  if (!currentUser) return false;
+  const role = $('#demo-role').value || currentUser.role;
+  return role === 'ORGANIZER';
+}
+
+// ==================== My events ====================
 
 export async function loadOrganizerListings() {
-  const container = $('#organizer-listings');
-  if (!container) return;
+  const box = $('#organizer-listings');
 
-  const currentRole = currentUser ? ($('#demo-role')?.value || currentUser.role) : 'USER';
-  if (!currentUser || currentRole !== 'ORGANIZER') {
-    container.innerHTML = `
+  if (!isOrganizer()) {
+    box.innerHTML = `
       <div class="empty-state">
         <span aria-hidden="true">🔒</span>
         <h3>Organizer access required</h3>
@@ -19,256 +34,287 @@ export async function loadOrganizerListings() {
     return;
   }
 
-  container.innerHTML = `<div class="empty-state"><p>Loading your events...</p></div>`;
-
+  box.innerHTML = '<div class="empty-state"><p>Loading your events...</p></div>';
   try {
-    const list = await api('/api/events/mine');
-    const badgeCount = $('#submitted-title')?.nextElementSibling;
-    if (badgeCount) badgeCount.textContent = `${list.length} listing${list.length === 1 ? '' : 's'}`;
-
-    if (!list || list.length === 0) {
-      container.innerHTML = `
-        <div class="empty-state">
-          <span aria-hidden="true">↗</span>
-          <h3>A little idea can bring people together.</h3>
-          <p>You haven't submitted any events yet. Use the form on the left to submit your first gathering for review.</p>
-        </div>`;
-      return;
-    }
-
-    container.innerHTML = `
-      <div class="organizer-event-cards">
-        ${list.map(event => renderOrganizerCard(event)).join('')}
-      </div>`;
-
-    container.querySelectorAll('[data-edit-id]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const id = parseInt(btn.dataset.editId, 10);
-        const item = list.find(e => e.eventId === id);
-        if (item) populateFormForEdit(item);
-      });
-    });
-  } catch (err) {
-    container.innerHTML = `
+    const events = await api('/api/events/mine');
+    const countText = events.length === 1 ? '1 listing' : `${events.length} listings`;
+    $('#submitted-title').nextElementSibling.textContent = countText;
+    showListings(box, events);
+  } catch (error) {
+    box.innerHTML = `
       <div class="empty-state">
-        <p class="form-error">Could not load listings: ${escapeHtml(err.message)}</p>
+        <p class="form-error">Could not load listings: ${escapeHtml(error.message)}</p>
         <button class="btn btn-outline" id="retry-organizer-listings">Retry</button>
       </div>`;
-    $('#retry-organizer-listings')?.addEventListener('click', loadOrganizerListings);
+    $('#retry-organizer-listings').addEventListener('click', loadOrganizerListings);
   }
 }
 
-function renderOrganizerCard(event) {
-  let statusBadge = '';
-  let revisionBox = '';
-  let editBtn = '';
+function showListings(box, events) {
+  if (events.length === 0) {
+    box.innerHTML = `
+      <div class="empty-state">
+        <span aria-hidden="true">↗</span>
+        <h3>A little idea can bring people together.</h3>
+        <p>You haven't submitted any events yet. Use the form on the left to submit your first gathering for review.</p>
+      </div>`;
+    return;
+  }
 
-  const isRevision = event.status === 'DRAFT' && event.latestNote && event.latestNote.startsWith('[REVISION]');
-  const isResubmitted = event.status === 'DRAFT' && event.latestDecision === 'RESUBMITTED';
-  const isPending = event.status === 'DRAFT' && !isRevision && !isResubmitted;
-  const isApproved = event.status === 'PUBLISHED';
-  const isRejected = event.status === 'CANCELLED';
+  box.innerHTML = `<div class="organizer-event-cards">${events.map(eventCard).join('')}</div>`;
 
-  const verifiedBadge = event.verified
+  for (const button of box.querySelectorAll('[data-edit-id]')) {
+    const event = events.find((item) => item.eventId === Number(button.dataset.editId));
+    button.addEventListener('click', () => startEdit(event));
+  }
+}
+
+/** Decides which badge, admin feedback and edit button an event gets. */
+export function describeStatus(event) {
+  const note = event.latestNote || '';
+
+  if (event.status === 'PUBLISHED') {
+    return { style: 'approved', text: '✓ Published', editText: 'Update Time / Venue / Status ↗' };
+  }
+  if (event.status === 'CANCELLED') {
+    return {
+      style: 'rejected',
+      text: '✕ Rejected',
+      feedbackTitle: 'Admin feedback:',
+      feedback: note,
+    };
+  }
+  // Must come before the revision check: the admin's old note is still there after a resubmit.
+  if (event.status === 'DRAFT' && event.latestDecision === 'RESUBMITTED') {
+    return { style: 'resubmitted', text: '⟳ Resubmitted · Pending Review' };
+  }
+  if (event.status === 'DRAFT' && note.startsWith('[REVISION]')) {
+    return {
+      style: 'revision',
+      text: '⚠ Revision Requested',
+      feedbackTitle: 'Admin requested revisions:',
+      feedback: note.replace('[REVISION]', '').trim(),
+      editText: 'Edit & Resubmit ↗',
+    };
+  }
+  return { style: 'pending', text: '⏳ Pending Review' };
+}
+
+function eventCard(event) {
+  const status = describeStatus(event);
+
+  const verified = event.verified
     ? '<span class="trust-badge">✧ Verified</span>'
     : '<span class="badge badge-unverified">Not verified</span>';
 
-  if (isApproved) {
-    statusBadge = `<span class="status-badge status-approved">✓ Published</span> ${verifiedBadge}`;
-    editBtn = `<button type="button" class="btn btn-sm btn-outline" data-edit-id="${event.eventId}">Update Time / Venue / Status ↗</button>`;
-  } else if (isRejected) {
-    statusBadge = `<span class="status-badge status-rejected">✕ Rejected</span> ${verifiedBadge}`;
-    if (event.latestNote) {
-      revisionBox = `
-        <div class="review-feedback-box feedback-rejected">
-          <strong>Admin feedback:</strong>
-          <p>${escapeHtml(event.latestNote)}</p>
-        </div>`;
-    }
-  } else if (isRevision) {
-    const feedback = event.latestNote.replace(/^\[REVISION\]\s*/, '');
-    statusBadge = `<span class="status-badge status-revision">⚠ Revision Requested</span> ${verifiedBadge}`;
-    revisionBox = `
-      <div class="review-feedback-box feedback-revision">
-        <strong>Admin requested revisions:</strong>
-        <p>${escapeHtml(feedback)}</p>
+  let feedback = '';
+  if (status.feedback) {
+    feedback = `
+      <div class="review-feedback-box feedback-${status.style}">
+        <strong>${status.feedbackTitle}</strong>
+        <p>${escapeHtml(status.feedback)}</p>
       </div>`;
-    editBtn = `<button type="button" class="btn btn-sm btn-outline" data-edit-id="${event.eventId}">Edit & Resubmit ↗</button>`;
-  } else if (isResubmitted) {
-    statusBadge = `<span class="status-badge status-resubmitted">⟳ Resubmitted · Pending Review</span> ${verifiedBadge}`;
-  } else {
-    statusBadge = `<span class="status-badge status-pending">⏳ Pending Review</span> ${verifiedBadge}`;
   }
 
-  const startDate = event.startTime ? new Date(event.startTime).toLocaleString('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'
-  }) : 'TBD';
+  let editButton = '';
+  if (status.editText) {
+    editButton = `
+      <div class="listing-card-actions">
+        <button type="button" class="btn btn-sm btn-outline" data-edit-id="${event.eventId}">${status.editText}</button>
+      </div>`;
+  }
+
+  let poster = '';
+  const posterUrl = safeUrl(event.posterUrl);
+  if (posterUrl) {
+    poster = `<img src="${escapeHtml(posterUrl)}" alt="Event poster" loading="lazy" style="max-width:100%;border-radius:8px">`;
+  }
 
   return `
     <article class="organizer-listing-card card">
       <div class="listing-card-header">
         <div>
-          <span class="eyebrow">${escapeHtml(event.categoryName || 'Event')} · ${escapeHtml(event.areaName || '')}</span>
+          <span class="eyebrow">${escapeHtml(event.categoryName || 'Event')} · ${escapeHtml(event.areaName)}</span>
           <h3 class="listing-card-title">${escapeHtml(event.title)}</h3>
         </div>
-        <div>${statusBadge}</div>
+        <div><span class="status-badge status-${status.style}">${status.text}</span> ${verified}</div>
       </div>
-      <p class="muted small">⌖ ${escapeHtml(event.venueName)} — ${escapeHtml(event.startTime ? startDate : '')}</p>
-      ${event.posterUrl ? `<img src="${escapeHtml(event.posterUrl)}" alt="Event poster" loading="lazy" style="max-width:100%;border-radius:8px">` : ''}
-      ${revisionBox}
-      ${editBtn ? `<div class="listing-card-actions">${editBtn}</div>` : ''}
+      <p class="muted small">⌖ ${escapeHtml(event.venueName)} — ${escapeHtml(startText(event.startTime))}</p>
+      ${poster}
+      ${feedback}
+      ${editButton}
     </article>`;
 }
 
-function populateFormForEdit(event) {
-  editingEventId = event.eventId;
-  editingEventStatus = event.status || 'DRAFT';
-  const form = $('#event-submission-form');
-  if (!form) return;
-
-  const isLive = editingEventStatus !== 'DRAFT';
-  form.elements.title.value = event.title || '';
-  if (event.startTime) {
-    form.elements.startTime.value = event.startTime.replace(' ', 'T').slice(0, 16);
-  }
-  if (event.endTime) {
-    form.elements.endTime.value = event.endTime.replace(' ', 'T').slice(0, 16);
-  }
-  form.elements.venue.value = event.venueName || '';
-  form.elements.address.value = event.venueAddress || event.venueName || '';
-  
-  if (form.elements.area) form.elements.area.value = event.areaName || '';
-  if (form.elements.category) form.elements.category.value = event.categoryName || 'Music';
-  if (form.elements.latitude && event.latitude != null) form.elements.latitude.value = event.latitude;
-  if (form.elements.longitude && event.longitude != null) form.elements.longitude.value = event.longitude;
-  form.elements.ticketUrl.value = event.ticketUrl || '';
-  if (form.elements.posterUrl) form.elements.posterUrl.value = event.posterUrl || '';
-  form.elements.description.value = event.description || '';
-
-  ['title', 'category', 'ticketUrl', 'posterUrl', 'description'].forEach(name => {
-    if (form.elements[name]) form.elements[name].disabled = isLive;
+function startText(startTime) {
+  if (!startTime) return '';
+  return new Date(startTime).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
   });
+}
 
-  const statusField = $('#organizer-status-field');
-  if (statusField) {
-    statusField.hidden = !isLive;
-    if (isLive && form.elements.status) {
-      form.elements.status.value = editingEventStatus;
-    }
-  }
+// ==================== Edit mode ====================
 
-  const editBanner = $('#organizer-edit-mode');
-  if (editBanner) {
-    editBanner.hidden = false;
-    $('#editing-event-name').textContent = isLive ? `${event.title} (Live Update)` : event.title;
-  }
-  const submitBtn = $('#event-submit-button');
-  if (submitBtn) submitBtn.textContent = isLive ? 'Save Changes & Notify Followers ↗' : 'Resubmit for Review ↗';
+/** Copies an event into the form. */
+function startEdit(event) {
+  editedEvent = event;
+  const isLive = event.status !== 'DRAFT';
+  const form = $('#event-submission-form');
+  const fields = form.elements;
 
+  fields.title.value = event.title || '';
+  fields.startTime.value = toInputTime(event.startTime);
+  fields.endTime.value = toInputTime(event.endTime);
+  fields.venue.value = event.venueName || '';
+  fields.address.value = event.venueAddress || event.venueName || '';
+  fields.area.value = event.areaName || '';
+  fields.category.value = event.categoryName || 'Music';
+  fields.latitude.value = event.latitude ?? '';
+  fields.longitude.value = event.longitude ?? '';
+  fields.ticketUrl.value = event.ticketUrl || '';
+  fields.posterUrl.value = event.posterUrl || '';
+  fields.description.value = event.description || '';
+  if (isLive) fields.status.value = event.status;
+
+  setFieldsLocked(isLive);
+  $('#organizer-status-field').hidden = !isLive;
+  $('#organizer-edit-mode').hidden = false;
+  $('#editing-event-name').textContent = isLive ? `${event.title} (Live Update)` : event.title;
+  $('#event-submit-button').textContent = isLive
+    ? 'Save Changes & Notify Followers ↗'
+    : 'Resubmit for Review ↗';
   form.scrollIntoView({ behavior: 'smooth' });
 }
 
+/** Empties the form and goes back to submitting a new event. */
 export function cancelEdit() {
-  editingEventId = null;
-  editingEventStatus = 'DRAFT';
-  const form = $('#event-submission-form');
-  if (form) {
-    form.reset();
-    ['title', 'category', 'ticketUrl', 'posterUrl', 'description'].forEach(name => {
-      if (form.elements[name]) form.elements[name].disabled = false;
-    });
-  }
-  const statusField = $('#organizer-status-field');
-  if (statusField) statusField.hidden = true;
-  const editBanner = $('#organizer-edit-mode');
-  if (editBanner) editBanner.hidden = true;
-  const submitBtn = $('#event-submit-button');
-  if (submitBtn) submitBtn.textContent = 'Submit for approval ↗';
+  editedEvent = null;
+  $('#event-submission-form').reset();
+  setFieldsLocked(false);
+  $('#organizer-status-field').hidden = true;
+  $('#organizer-edit-mode').hidden = true;
+  $('#event-submit-button').textContent = 'Submit for approval ↗';
 }
+
+function setFieldsLocked(locked) {
+  const fields = $('#event-submission-form').elements;
+  for (const name of LOCKED_FIELDS) {
+    fields[name].disabled = locked;
+  }
+}
+
+/** Turns "2026-11-20 18:00:00" into "2026-11-20T18:00", which a date-time input needs. */
+function toInputTime(value) {
+  return (value || '').replace(' ', 'T').slice(0, 16);
+}
+
+// ==================== Sending the form ====================
+
+function readForm() {
+  const fields = $('#event-submission-form').elements;
+  const venueName = fields.venue.value.trim();
+  return {
+    title: fields.title.value.trim(),
+    startTime: fields.startTime.value,
+    endTime: fields.endTime.value,
+    venueName,
+    venueAddress: fields.address.value.trim() || venueName,
+    areaName: fields.area.value.trim() || 'Dhaka',
+    categoryName: fields.category.value || 'Music',
+    latitude: parseFloat(fields.latitude.value),
+    longitude: parseFloat(fields.longitude.value),
+    ticketUrl: fields.ticketUrl.value.trim() || null,
+    posterUrl: fields.posterUrl.value.trim() || null,
+    description: fields.description.value.trim(),
+  };
+}
+
+/** Quick checks for the user. The server checks everything again. */
+function checkForm(data) {
+  if (!data.title) throw new Error('Please provide an event title.');
+  if (!data.startTime || !data.endTime) {
+    throw new Error('Please select both start and end dates/times.');
+  }
+  if (!data.venueName) throw new Error('Please provide a venue name.');
+  if (Number.isNaN(data.latitude) || Number.isNaN(data.longitude)) {
+    throw new Error('Please enter the venue latitude and longitude.');
+  }
+}
+
+async function submitForm(submitEvent) {
+  submitEvent.preventDefault(); // stop the browser from reloading the page
+  const button = $('#event-submit-button');
+  button.disabled = true;
+
+  try {
+    const data = readForm();
+    checkForm(data);
+
+    if (!editedEvent) {
+      await submitNewEvent(data);
+    } else if (editedEvent.status === 'DRAFT') {
+      await resubmitDraft(data);
+    } else {
+      await updateLiveEvent(data);
+    }
+    cancelEdit();
+    await loadOrganizerListings();
+  } catch (error) {
+    toast(error.message || 'Could not submit event.');
+  } finally {
+    button.disabled = false;
+  }
+}
+
+async function submitNewEvent(data) {
+  await api('/api/events', {
+    method: 'POST',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(data),
+  });
+  toast('Event submitted successfully for review!');
+}
+
+async function resubmitDraft(data) {
+  await api(`/api/events/${editedEvent.eventId}`, {
+    method: 'PUT',
+    headers: JSON_HEADERS,
+    body: JSON.stringify(data),
+  });
+  toast('Event updated and resubmitted for admin review!');
+}
+
+async function updateLiveEvent(data) {
+  await api(`/api/events/${editedEvent.eventId}/details`, {
+    method: 'PUT',
+    headers: JSON_HEADERS,
+    body: JSON.stringify({
+      startTime: data.startTime,
+      endTime: data.endTime,
+      venueName: data.venueName,
+      venueAddress: data.venueAddress,
+      areaName: data.areaName,
+      latitude: data.latitude,
+      longitude: data.longitude,
+      status: $('#event-submission-form').elements.status.value || editedEvent.status,
+    }),
+  });
+  toast('Event updated and followers notified of any changes!');
+}
+
+// ==================== Start ====================
 
 export function initOrganizerView() {
   const form = $('#event-submission-form');
-  if (!form) return;
+  form.querySelector('fieldset').disabled = false;
+  form.addEventListener('submit', submitForm);
+  $('#cancel-edit-btn').addEventListener('click', cancelEdit);
 
-  const fieldset = form.querySelector('fieldset');
-  if (fieldset) fieldset.disabled = false;
-
-  form.addEventListener('submit', async event => {
-    event.preventDefault();
-    const submitBtn = $('#event-submit-button');
-    if (submitBtn) submitBtn.disabled = true;
-
-    try {
-      const data = {
-        title: form.elements.title?.value?.trim(),
-        startTime: form.elements.startTime?.value,
-        endTime: form.elements.endTime?.value,
-        venueName: form.elements.venue?.value?.trim(),
-        venueAddress: form.elements.address?.value?.trim() || form.elements.venue?.value?.trim(),
-        areaName: form.elements.area?.value?.trim() || 'Dhaka',
-        categoryName: form.elements.category?.value || 'Music',
-        latitude: parseFloat(form.elements.latitude?.value),
-        longitude: parseFloat(form.elements.longitude?.value),
-        ticketUrl: form.elements.ticketUrl?.value?.trim() || null,
-        posterUrl: form.elements.posterUrl?.value?.trim() || null,   // ADDED (poster)
-        description: form.elements.description?.value?.trim() || ''
-      };
-
-      if (!data.title) throw new Error('Please provide an event title.');
-      if (!data.startTime || !data.endTime) throw new Error('Please select both start and end dates/times.');
-      if (!data.venueName) throw new Error('Please provide a venue name.');
-      if (Number.isNaN(data.latitude) || Number.isNaN(data.longitude)) {
-        throw new Error('Please enter the venue latitude and longitude.');
-      }
-
-      if (editingEventId && editingEventStatus !== 'DRAFT') {
-        await api(`/api/events/${editingEventId}/details`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-            startTime: data.startTime,
-            endTime: data.endTime,
-            venueName: data.venueName,
-            venueAddress: data.venueAddress,
-            areaName: data.areaName,
-            latitude: data.latitude,
-            longitude: data.longitude,
-            status: form.elements.status?.value || editingEventStatus
-          })
-        });
-        toast('Event updated and followers notified of any changes!');
-        cancelEdit();
-      } else if (editingEventId) {
-        await api(`/api/events/${editingEventId}`, {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data)
-        });
-        toast('Event updated and resubmitted for admin review!');
-        cancelEdit();
-      } else {
-        await api('/api/events', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify(data)
-        });
-        toast('Event submitted successfully for review!');
-        form.reset();
-      }
-
-      await loadOrganizerListings();
-    } catch (err) {
-      toast(err.message || 'Could not submit event.');
-    } finally {
-      if (submitBtn) submitBtn.disabled = false;
-    }
-  });
-
-  $('#cancel-edit-btn')?.addEventListener('click', cancelEdit);
-
-  document.addEventListener('ayojon:viewchange', e => {
-    if (e.detail?.view === 'organizer') {
-      loadOrganizerListings();
-    }
+  document.addEventListener('ayojon:viewchange', (event) => {
+    if (event.detail.view === 'organizer') loadOrganizerListings();
   });
 }

@@ -1,14 +1,17 @@
 package com.ayojon.model;
 
+import java.sql.ResultSet;
+import java.sql.SQLException;
 import java.time.LocalDateTime;
 import java.util.List;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/** Parameterized SQL for event follow subscriptions in {@code event_follow}. */
+/** F12 (Nawshin): all SQL for the event_follow table (who follows which event). */
 @Repository
 public class EventFollowRepository {
+
     private final JdbcTemplate jdbc;
 
     public EventFollowRepository(JdbcTemplate jdbc) {
@@ -16,17 +19,13 @@ public class EventFollowRepository {
     }
 
     public boolean isFollowing(int userId, int eventId) {
-        Boolean exists = jdbc.queryForObject(
-                "SELECT EXISTS (SELECT 1 FROM event_follow WHERE user_id = ? AND event_id = ?)",
-                Boolean.class, userId, eventId);
-        return Boolean.TRUE.equals(exists);
+        String sql = "SELECT EXISTS (SELECT 1 FROM event_follow WHERE user_id = ? AND event_id = ?)";
+        return jdbc.queryForObject(sql, Boolean.class, userId, eventId);
     }
 
     public int countFollowers(int eventId) {
-        Integer count = jdbc.queryForObject(
-                "SELECT COUNT(*) FROM event_follow WHERE event_id = ?",
-                Integer.class, eventId);
-        return count != null ? count : 0;
+        String sql = "SELECT COUNT(*) FROM event_follow WHERE event_id = ?";
+        return jdbc.queryForObject(sql, Integer.class, eventId);
     }
 
     public void follow(int userId, int eventId) {
@@ -36,7 +35,7 @@ public class EventFollowRepository {
         try {
             jdbc.update("INSERT INTO event_follow(user_id, event_id) VALUES (?, ?)", userId, eventId);
         } catch (DuplicateKeyException ignored) {
-            // Concurrent follow request already inserted the row.
+            // The user clicked twice very quickly, and the first click already saved it.
         }
     }
 
@@ -45,7 +44,7 @@ public class EventFollowRepository {
     }
 
     public List<FollowedEvent> findFollowedByUserId(int userId) {
-        return jdbc.query("""
+        String sql = """
                 SELECT e.event_id, e.title, ec.category_name, e.area, e.venue_name,
                        e.start_time, e.end_time, e.status, e.is_verified, ef.followed_at
                 FROM event_follow ef
@@ -53,7 +52,12 @@ public class EventFollowRepository {
                 JOIN event_category ec ON ec.category_id = e.category_id
                 WHERE ef.user_id = ?
                 ORDER BY ef.followed_at DESC, e.start_time ASC
-                """, (row, index) -> new FollowedEvent(
+                """;
+        return jdbc.query(sql, (row, rowNumber) -> toFollowedEvent(row), userId);
+    }
+
+    private static FollowedEvent toFollowedEvent(ResultSet row) throws SQLException {
+        return new FollowedEvent(
                 row.getInt("event_id"),
                 row.getString("title"),
                 row.getString("category_name"),
@@ -63,6 +67,6 @@ public class EventFollowRepository {
                 row.getObject("end_time", LocalDateTime.class),
                 row.getString("status"),
                 row.getBoolean("is_verified"),
-                row.getObject("followed_at", LocalDateTime.class)), userId);
+                row.getObject("followed_at", LocalDateTime.class));
     }
 }

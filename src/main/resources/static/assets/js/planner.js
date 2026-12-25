@@ -1,75 +1,45 @@
+/* The Planner page.
+     F10 (Tasnia): the planned events, grouped by day
+     F11 (Nawshin): the warning when two of them overlap */
 import { $, escapeHtml, api, toast } from './shared.js';
 import { timeRange, dayHeading } from './event-format.js';
 
-let initialized = false;
-let latestLoad = 0;
+let loadNumber = 0; // the newest load; older answers are ignored
 
-function overlapPartnersByEvent(overlaps) {
-  const map = new Map();
-  for (const overlap of overlaps || []) {
-    if (!map.has(overlap.firstEventId)) map.set(overlap.firstEventId, []);
-    if (!map.has(overlap.secondEventId)) map.set(overlap.secondEventId, []);
-    map.get(overlap.firstEventId).push(overlap.secondEventTitle);
-    map.get(overlap.secondEventId).push(overlap.firstEventTitle);
-  }
-  return map;
-}
+// ==================== Loading ====================
 
-function renderConflicts(overlaps) {
-  const banner = $('#conflict-alert-banner');
-  const titleEl = $('#conflict-alert-title');
-  const listEl = $('#conflict-alert-list');
-  if (!banner) return;
+export async function loadPlanner() {
+  loadNumber++;
+  const thisLoad = loadNumber;
+  $('#planner-status').textContent = 'Loading planner…';
 
-  const items = Array.isArray(overlaps) ? overlaps : [];
-  if (!items.length) {
-    banner.hidden = true;
-    if (listEl) listEl.innerHTML = '';
-    return;
-  }
-
-  banner.hidden = false;
-  if (titleEl) {
-    titleEl.textContent = items.length === 1
-      ? '⚠ Time Collision Detected (1 overlap)'
-      : `⚠ Time Collision Detected (${items.length} overlaps)`;
-  }
-  if (listEl) {
-    listEl.innerHTML = `<ul class="conflict-list">${items.map(o => {
-      const firstRange = timeRange(o.firstStartTime, o.firstEndTime);
-      const secondRange = timeRange(o.secondStartTime, o.secondEndTime);
-      const overlapWindow = timeRange(o.overlapStart, o.overlapEnd);
-      const day = dayHeading(o.overlapStart).dateText;
-      return `<li><strong>${escapeHtml(o.firstEventTitle)}</strong> (${escapeHtml(firstRange)}) overlaps with <strong>${escapeHtml(o.secondEventTitle)}</strong> (${escapeHtml(secondRange)}) on ${escapeHtml(day)} (${escapeHtml(overlapWindow)}).</li>`;
-    }).join('')}</ul>`;
-  }
-}
-
-function renderTimeline(summary) {
-  const timeline = $('#itinerary-timeline');
-  const status = $('#planner-status');
-  if (!timeline) return;
-
-  const events = Array.isArray(summary?.events) ? summary.events : [];
-  const overlaps = Array.isArray(summary?.overlaps) ? summary.overlaps : [];
-  const conflictingIds = new Set(summary?.conflictingEventIds || []);
-  const partners = overlapPartnersByEvent(overlaps);
-
-  renderConflicts(overlaps);
-
-  if (status) {
-    if (!events.length) {
-      status.textContent = '';
-    } else {
-      const conflictNote = overlaps.length
-        ? ` · ${overlaps.length} timestamp overlap${overlaps.length === 1 ? '' : 's'} detected`
-        : ' · No overlapping timestamps';
-      status.textContent = `${events.length} scheduled event${events.length === 1 ? '' : 's'}${conflictNote}`;
+  try {
+    const planner = await api('/api/planner');
+    if (thisLoad !== loadNumber) return;
+    showPlanner(planner);
+  } catch (error) {
+    if (thisLoad !== loadNumber) return;
+    if (error.status === 401) {
+      location.hash = '#login';
+      return;
     }
+    showOverlapWarning([]);
+    $('#planner-status').textContent = '';
+    $('#itinerary-timeline').innerHTML = `
+      <div class="card empty-state planner-empty">
+        <h2>Planner could not be loaded</h2>
+        <p>${escapeHtml(error.message || 'Please try again.')}</p>
+      </div>`;
   }
+}
 
-  if (!events.length) {
-    timeline.innerHTML = `
+/** The server sends { events, overlaps, conflictingEventIds }. The events are sorted by time. */
+function showPlanner(planner) {
+  showOverlapWarning(planner.overlaps);
+  showStatus(planner);
+
+  if (planner.events.length === 0) {
+    $('#itinerary-timeline').innerHTML = `
       <div class="card empty-state planner-empty">
         <h2>Your planner is empty</h2>
         <p>Browse upcoming events and press <strong>Add to Planner</strong> to organize your schedule and check for overlapping times.</p>
@@ -78,129 +48,169 @@ function renderTimeline(summary) {
     return;
   }
 
-  const groups = new Map();
-  for (const ev of events) {
-    const heading = dayHeading(ev.startTime);
-    if (!groups.has(heading.dateKey)) {
-      groups.set(heading.dateKey, { heading, events: [] });
-    }
-    groups.get(heading.dateKey).events.push(ev);
+  let html = '';
+  for (const day of groupByDay(planner.events)) {
+    html += daySection(day, planner.overlaps);
   }
+  $('#itinerary-timeline').innerHTML = html;
+}
 
-  timeline.innerHTML = [...groups.values()].map(({ heading, events: dayEvents }) => `
-    <section class="day-column" aria-label="${escapeHtml(heading.weekday)} ${escapeHtml(heading.dateText)}">
+function showStatus({ events, overlaps }) {
+  if (events.length === 0) {
+    $('#planner-status').textContent = '';
+    return;
+  }
+  const eventText = countText(events.length, 'scheduled event');
+  const overlapText =
+    overlaps.length === 0
+      ? 'No overlapping timestamps'
+      : `${countText(overlaps.length, 'timestamp overlap')} detected`;
+  $('#planner-status').textContent = `${eventText} · ${overlapText}`;
+}
+
+function countText(count, word) {
+  return count === 1 ? `1 ${word}` : `${count} ${word}s`;
+}
+
+// ==================== F10 the days and their events ====================
+
+/** Returns one { heading, events } for each day, in the same order as the events. */
+function groupByDay(events) {
+  const days = new Map();
+  for (const event of events) {
+    const heading = dayHeading(event.startTime);
+    if (!days.has(heading.dateKey)) {
+      days.set(heading.dateKey, { heading, events: [] });
+    }
+    days.get(heading.dateKey).events.push(event);
+  }
+  return [...days.values()];
+}
+
+function daySection({ heading, events }, overlaps) {
+  const label = `${heading.weekday} ${heading.dateText}`;
+  return `
+    <section class="day-column" aria-label="${escapeHtml(label)}">
       <header>
         <span class="eyebrow">${escapeHtml(heading.dateText)}</span>
         <h2>${escapeHtml(heading.weekday)}</h2>
         <span class="muted small">GMT+6</span>
       </header>
       <div class="timeline-slots">
-        ${dayEvents.map(ev => {
-          const isConflict = conflictingIds.has(ev.eventId);
-          const overlapNames = [...new Set(partners.get(ev.eventId) || [])];
-          const statusNote = ev.status && ev.status !== 'PUBLISHED'
-            ? `<span class="badge badge-status">${escapeHtml(ev.status)}</span>`
-            : '';
-          return `
-            <article class="timeline-slot planner-slot${isConflict ? ' timeline-slot-conflict' : ''}" data-event-id="${ev.eventId}">
-              <time>${escapeHtml(timeRange(ev.startTime, ev.endTime))}</time>
-              <div class="planner-slot-body">
-                <div class="planner-slot-header">
-                  <h3><a href="#event-detail?id=${ev.eventId}">${escapeHtml(ev.title)}</a></h3>
-                  ${ev.verified ? '<span class="trust-badge">✧ Verified</span>' : '<span class="badge badge-unverified">Not verified</span>'}
-                  ${statusNote}
-                </div>
-                <p class="planner-slot-meta">${escapeHtml(ev.category)} · ⌖ ${escapeHtml(ev.venueName)}, ${escapeHtml(ev.area)}</p>
-                ${isConflict ? `<p class="conflict-pill">⚠ Overlaps with ${escapeHtml(overlapNames.join(', '))}</p>` : ''}
-                <div class="planner-slot-actions">
-                  <button type="button" class="btn btn-outline planner-remove-btn" data-event-id="${ev.eventId}">Remove</button>
-                </div>
-              </div>
-            </article>`;
-        }).join('')}
+        ${events.map((event) => eventSlot(event, overlaps)).join('')}
       </div>
-    </section>`).join('');
+    </section>`;
 }
 
-export async function loadPlanner() {
-  const timeline = $('#itinerary-timeline');
-  const status = $('#planner-status');
-  if (!timeline) return;
+function eventSlot(event, overlaps) {
+  const overlappingTitles = titlesOverlappingWith(event.eventId, overlaps);
+  let slotClass = 'timeline-slot planner-slot';
+  let warning = '';
+  if (overlappingTitles.length > 0) {
+    slotClass += ' timeline-slot-conflict';
+    warning = `<p class="conflict-pill">⚠ Overlaps with ${escapeHtml(overlappingTitles.join(', '))}</p>`;
+  }
 
-  const req = ++latestLoad;
-  if (status) status.textContent = 'Loading planner…';
+  const verified = event.verified
+    ? '<span class="trust-badge">✧ Verified</span>'
+    : '<span class="badge badge-unverified">Not verified</span>';
+
+  let status = '';
+  if (event.status !== 'PUBLISHED') {
+    status = `<span class="badge badge-status">${escapeHtml(event.status)}</span>`;
+  }
+
+  return `
+    <article class="${slotClass}" data-event-id="${event.eventId}">
+      <time>${escapeHtml(timeRange(event.startTime, event.endTime))}</time>
+      <div class="planner-slot-body">
+        <div class="planner-slot-header">
+          <h3><a href="#event-detail?id=${event.eventId}">${escapeHtml(event.title)}</a></h3>
+          ${verified}
+          ${status}
+        </div>
+        <p class="planner-slot-meta">${escapeHtml(event.category)} · ⌖ ${escapeHtml(event.venueName)}, ${escapeHtml(event.area)}</p>
+        ${warning}
+        <div class="planner-slot-actions">
+          <button type="button" class="btn btn-outline planner-remove-btn" data-event-id="${event.eventId}">Remove</button>
+        </div>
+      </div>
+    </article>`;
+}
+
+// ==================== F11 overlaps ====================
+
+/** The titles of all events that overlap with this one. */
+function titlesOverlappingWith(eventId, overlaps) {
+  const titles = [];
+  for (const overlap of overlaps) {
+    if (overlap.firstEventId === eventId) titles.push(overlap.secondEventTitle);
+    if (overlap.secondEventId === eventId) titles.push(overlap.firstEventTitle);
+  }
+  return titles;
+}
+
+/** The box above the planner that lists every overlap. */
+function showOverlapWarning(overlaps) {
+  $('#conflict-alert-banner').hidden = overlaps.length === 0;
+  $('#conflict-alert-title').textContent =
+    `⚠ Time Collision Detected (${countText(overlaps.length, 'overlap')})`;
+
+  let rows = '';
+  for (const overlap of overlaps) {
+    const firstTime = timeRange(overlap.firstStartTime, overlap.firstEndTime);
+    const secondTime = timeRange(overlap.secondStartTime, overlap.secondEndTime);
+    const sharedTime = timeRange(overlap.overlapStart, overlap.overlapEnd);
+    const day = dayHeading(overlap.overlapStart).dateText;
+    rows += `
+      <li>
+        <strong>${escapeHtml(overlap.firstEventTitle)}</strong> (${escapeHtml(firstTime)}) overlaps with
+        <strong>${escapeHtml(overlap.secondEventTitle)}</strong> (${escapeHtml(secondTime)})
+        on ${escapeHtml(day)} (${escapeHtml(sharedTime)}).
+      </li>`;
+  }
+  $('#conflict-alert-list').innerHTML = `<ul class="conflict-list">${rows}</ul>`;
+}
+
+// ==================== Remove an event ====================
+
+async function removeEvent(button) {
+  const eventId = Number(button.dataset.eventId);
+  button.disabled = true;
+  button.textContent = 'Removing…';
+
   try {
-    const summary = await api('/api/planner');
-    if (req !== latestLoad) return;
-    renderTimeline(summary);
-  } catch (err) {
-    if (req !== latestLoad) return;
-    if (err?.status === 401) {
-      window.location.hash = '#login';
+    const answer = await api(`/api/planner/events/${eventId}`, { method: 'DELETE' });
+    showPlanner(answer.planner);
+    document.dispatchEvent(new CustomEvent('ayojon:plannerchange', { detail: answer.planner }));
+    toast(answer.message);
+  } catch (error) {
+    if (error.status === 401) {
+      location.hash = '#login';
       return;
     }
-    renderConflicts([]);
-    if (status) status.textContent = '';
-    timeline.innerHTML = `
-      <div class="card empty-state planner-empty">
-        <h2>Planner could not be loaded</h2>
-        <p>${escapeHtml(err?.message || 'Please try again.')}</p>
-      </div>`;
+    button.disabled = false;
+    button.textContent = 'Remove';
+    toast(error.message || 'Could not remove event from planner.');
   }
+}
+
+// ==================== Start ====================
+
+function reloadIfOpen() {
+  const isOpen = !$('#planner-view').hidden;
+  if (isOpen) loadPlanner();
 }
 
 export function initPlannerView() {
-  if (initialized) return;
-  initialized = true;
-
-  const timeline = $('#itinerary-timeline');
-  if (timeline) {
-    timeline.addEventListener('click', async event => {
-      const btn = event.target.closest('.planner-remove-btn');
-      if (!btn) return;
-      const eventId = Number(btn.dataset.eventId);
-      if (!eventId) return;
-
-      btn.disabled = true;
-      btn.textContent = 'Removing…';
-      try {
-        const res = await api(`/api/planner/events/${eventId}`, { method: 'DELETE' });
-        if (res?.planner) {
-          renderTimeline(res.planner);
-          document.dispatchEvent(new CustomEvent('ayojon:plannerchange', { detail: res.planner }));
-        } else {
-          await loadPlanner();
-        }
-        toast(res?.message || 'Removed from your planner.');
-      } catch (err) {
-        if (err?.status === 401) {
-          window.location.hash = '#login';
-          return;
-        }
-        btn.disabled = false;
-        btn.textContent = 'Remove';
-        toast(err?.message || 'Could not remove event from planner.');
-      }
-    });
-  }
+  $('#itinerary-timeline').addEventListener('click', (event) => {
+    const button = event.target.closest('.planner-remove-btn');
+    if (button) removeEvent(button);
+  });
 
   document.addEventListener('ayojon:viewchange', ({ detail }) => {
-    if (detail.view === 'planner') {
-      loadPlanner();
-    }
+    if (detail.view === 'planner') loadPlanner();
   });
-
-  document.addEventListener('ayojon:sessionchange', () => {
-    const view = $('#planner-view');
-    if (view && !view.hidden) {
-      loadPlanner();
-    }
-  });
-
-  document.addEventListener('ayojon:notification', () => {
-    const view = $('#planner-view');
-    if (view && !view.hidden) {
-      loadPlanner();
-    }
-  });
+  document.addEventListener('ayojon:sessionchange', reloadIfOpen); // logged in or out
+  document.addEventListener('ayojon:notification', reloadIfOpen); // an event changed (F12)
 }

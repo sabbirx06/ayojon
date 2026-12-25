@@ -204,3 +204,10 @@ README.html
 # Ignore local database credentials and seed data
 src/main/resources/application.properties
 src/main/resources/seed.json
+
+# Kept on our own computers only
+src/test/
+/package.json
+/package-lock.json
+/audit/
+/docs/SPRINT*.md

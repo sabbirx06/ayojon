@@ -8,10 +8,10 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 
-/**
- * Pure domain logic for sorting planned events and detecting overlapping timestamps.
- */
+/** F11 (Nawshin): sorts the planned events and finds the ones that overlap. It uses no database. */
 public final class PlannerSchedule {
+
+    /** Earliest start first. If two events start together, the one that ends first comes first. */
     private static final Comparator<PlannedEvent> CHRONOLOGICAL = Comparator
             .comparing(PlannedEvent::startTime, Comparator.nullsLast(Comparator.naturalOrder()))
             .thenComparing(PlannedEvent::endTime, Comparator.nullsLast(Comparator.naturalOrder()))
@@ -19,7 +19,7 @@ public final class PlannerSchedule {
 
     private PlannerSchedule() {}
 
-    /** Returns sorted planned events alongside every active overlapping timestamp pair. */
+    /** The sorted events, the overlapping pairs, and the ids of all events in those pairs. */
     public static PlannerSummary summarize(List<PlannedEvent> events) {
         if (events == null || events.isEmpty()) {
             return new PlannerSummary(List.of(), List.of(), Set.of());
@@ -39,7 +39,7 @@ public final class PlannerSchedule {
                 Collections.unmodifiableSet(conflictingIds));
     }
 
-    /** Detects every pair of non-cancelled events whose [startTime, endTime) intervals overlap. */
+    /** Compares every event with every event after it. Cancelled events are ignored. */
     public static List<PlannerOverlap> detectOverlaps(List<PlannedEvent> sortedEvents) {
         if (sortedEvents == null || sortedEvents.size() < 2) {
             return List.of();
@@ -56,8 +56,8 @@ public final class PlannerSchedule {
                     continue;
                 }
                 if (timestampsOverlap(first.startTime(), first.endTime(), second.startTime(), second.endTime())) {
-                    LocalDateTime overlapStart = max(first.startTime(), second.startTime());
-                    LocalDateTime overlapEnd = min(first.endTime(), second.endTime());
+                    LocalDateTime overlapStart = later(first.startTime(), second.startTime());
+                    LocalDateTime overlapEnd = earlier(first.endTime(), second.endTime());
                     overlaps.add(new PlannerOverlap(
                             first.eventId(), first.title(), first.startTime(), first.endTime(),
                             second.eventId(), second.title(), second.startTime(), second.endTime(),
@@ -75,28 +75,21 @@ public final class PlannerSchedule {
                 && !"CANCELLED".equalsIgnoreCase(event.status());
     }
 
+    /**
+     * The overlap rule: A starts before B ends, and A ends after B starts.
+     * If one event ends exactly when the next one starts, they do not overlap.
+     */
     static boolean timestampsOverlap(LocalDateTime startA, LocalDateTime endA,
                                      LocalDateTime startB, LocalDateTime endB) {
-        if (startA.isBefore(endB) && endA.isAfter(startB)) {
-            return true;
-        }
-        if (startA.equals(endA) && startB.equals(endB)) {
-            return startA.equals(startB);
-        }
-        if (startA.equals(endA)) {
-            return !startA.isBefore(startB) && startA.isBefore(endB);
-        }
-        if (startB.equals(endB)) {
-            return !startB.isBefore(startA) && startB.isBefore(endA);
-        }
-        return false;
+        return startA.equals(startB)
+                || (startA.isBefore(endB) && endA.isAfter(startB));
     }
 
-    private static LocalDateTime max(LocalDateTime a, LocalDateTime b) {
+    private static LocalDateTime later(LocalDateTime a, LocalDateTime b) {
         return a.isAfter(b) ? a : b;
     }
 
-    private static LocalDateTime min(LocalDateTime a, LocalDateTime b) {
+    private static LocalDateTime earlier(LocalDateTime a, LocalDateTime b) {
         return a.isBefore(b) ? a : b;
     }
 }

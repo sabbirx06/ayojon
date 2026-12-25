@@ -1,52 +1,75 @@
-/* --- HELPERS: shared by the Discover results and the event detail page --- */
+/* Turns dates, prices and links into text for the page. Used by many features. */
 
-// The API sends Dhaka local times such as "2026-11-20T15:00:00". Reading them as UTC and
-// formatting them in UTC shows the same clock time on every computer, whatever its time zone.
-const asDate = value => new Date(`${value}Z`);
-const format = (value, options) => asDate(value).toLocaleString('en-US', {timeZone:'UTC', ...options});
-const time = value => format(value, {hour:'numeric', minute:'2-digit'});
+// ==================== Dates ====================
 
-/** "NOV 20 · 3:00 PM" for the date chip on a card. */
+// The server sends Dhaka times without a time zone, for example "2026-11-20T15:00:00".
+// Reading and showing them as UTC keeps the clock time the same on every computer.
+function format(value, options) {
+  return new Date(`${value}Z`).toLocaleString('en-US', { timeZone: 'UTC', ...options });
+}
+
+function clockTime(value) {
+  return format(value, { hour: 'numeric', minute: '2-digit' });
+}
+
+function isSameDay(start, end) {
+  return start.slice(0, 10) === end.slice(0, 10);
+}
+
+/** For the chip on a card: "NOV 20 · 3:00 PM" */
 export function shortDate(value) {
-  return `${format(value, {month:'short', day:'numeric'}).toUpperCase()} · ${time(value)}`;
+  const day = format(value, { month: 'short', day: 'numeric' }).toUpperCase();
+  return `${day} · ${clockTime(value)}`;
 }
 
-/** "Fri, Nov 20, 2026 · 3:00 PM – Sat, Nov 21 · 11:00 PM"; same-day events show only the end time. */
+/** For the event page: "Fri, Nov 20, 2026 · 3:00 PM – 9:00 PM" */
 export function schedule(start, end) {
-  const startText = `${format(start, {weekday:'short', month:'short', day:'numeric', year:'numeric'})} · ${time(start)}`;
-  const sameDay = start.slice(0, 10) === end.slice(0, 10);
-  const endText = sameDay ? time(end) : `${format(end, {weekday:'short', month:'short', day:'numeric'})} · ${time(end)}`;
-  return `${startText} – ${endText}`;
+  const startDay = format(start, {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const startText = `${startDay} · ${clockTime(start)}`;
+  if (isSameDay(start, end)) return `${startText} – ${clockTime(end)}`;
+
+  const endDay = format(end, { weekday: 'short', month: 'short', day: 'numeric' });
+  return `${startText} – ${endDay} · ${clockTime(end)}`;
 }
 
-/** "3:00 PM – 6:00 PM" (adds short end date if spanning midnight). */
+/** For the planner: "3:00 PM – 6:00 PM". The end day is added if it is another day. */
 export function timeRange(start, end) {
   if (!start || !end) return '';
-  const sameDay = start.slice(0, 10) === end.slice(0, 10);
-  return sameDay
-    ? `${time(start)} – ${time(end)}`
-    : `${time(start)} – ${format(end, {month:'short', day:'numeric'})} ${time(end)}`;
+  if (isSameDay(start, end)) return `${clockTime(start)} – ${clockTime(end)}`;
+
+  const endDay = format(end, { month: 'short', day: 'numeric' });
+  return `${clockTime(start)} – ${endDay} ${clockTime(end)}`;
 }
 
-/** Weekday and full date labels in Dhaka local time for planner day columns. */
+/** For the heading of a planner day. dateKey is the same for all events on that day. */
 export function dayHeading(value) {
+  if (!value) return { dateKey: 'unscheduled', weekday: 'Unscheduled', dateText: '' };
   return {
-    dateKey: value ? value.slice(0, 10) : 'unscheduled',
-    weekday: value ? format(value, {weekday:'long'}) : 'Unscheduled',
-    dateText: value ? format(value, {month:'short', day:'numeric', year:'numeric'}) : ''
+    dateKey: value.slice(0, 10),
+    weekday: format(value, { weekday: 'long' }),
+    dateText: format(value, { month: 'short', day: 'numeric', year: 'numeric' }),
   };
 }
 
-/** "Free" or "৳1,200". */
+// ==================== Prices and links ====================
+
+/** "Free" or "৳1,200" */
 export function priceText(price) {
-  return Number(price || 0) === 0 ? 'Free' : `৳${Number(price).toLocaleString('en-BD')}`;
+  const amount = Number(price || 0);
+  return amount === 0 ? 'Free' : `৳${amount.toLocaleString('en-BD')}`;
 }
 
-/** Links come from organizers, so only http(s) links are used. */
+/** Organizers type the links, so only http and https links are used. Anything else gives null. */
 export function safeUrl(url) {
   try {
-    const parsed = new URL(url);
-    return ['http:', 'https:'].includes(parsed.protocol) ? parsed.href : null;
+    const link = new URL(url);
+    const isWebLink = link.protocol === 'http:' || link.protocol === 'https:';
+    return isWebLink ? link.href : null;
   } catch {
     return null;
   }

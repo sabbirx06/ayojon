@@ -1,8 +1,8 @@
 package com.ayojon.controller;
 
-import com.ayojon.model.EventChange;
 import com.ayojon.model.Event;
 import com.ayojon.model.EventCategory;
+import com.ayojon.model.EventChange;
 import com.ayojon.model.EventChangeNotifier;
 import com.ayojon.model.EventDetails;
 import com.ayojon.model.EventFilter;
@@ -13,79 +13,98 @@ import com.ayojon.model.UserRepository;
 import java.security.Principal;
 import java.sql.Timestamp;
 import java.time.LocalDate;
-import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
-import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
-import org.springframework.http.ResponseEntity;
-import org.springframework.web.bind.annotation.*;
-import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
+import org.springframework.web.bind.annotation.GetMapping;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.ResponseStatus;
+import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
-/*
- * /api/events. Every URL needs a login (see SecurityConfig).
- * - Discovery (F5, F6), any logged-in user: search, categories, public event details.
- *   Only published events are visible here.
- * - Organizer: submit, list own submissions (any status), edit own drafts.
- * Admins review events through AdminController (/api/admin/events/...).
+/**
+ * Everything under /api/events.
+ *
+ * F1 (Nora): events near me. F5 (Tasnia): search and filters. F6 (Tasnia): the event page.
+ * F16 (Nora): submit an event. F17 (Nora): change or cancel an event, and its change log.
+ *
+ * All of it needs a login. Submitting and changing also need the ORGANIZER role (see SecurityConfig).
  */
 @RestController
 @RequestMapping("/api/events")
 public class EventController {
+
+    private static final int MAX_SEARCH_LENGTH = 100;
+    private static final int DEFAULT_RADIUS_KM = 10;
+    private static final int MAX_RADIUS_KM = 100;
+
     private final EventRepository events;
     private final UserRepository users;
     private final EventChangeNotifier notifier;
 
-    @Autowired
-    public EventController(EventRepository events, UserRepository users,
-                           @Autowired(required = false) EventChangeNotifier notifier) {
+    public EventController(EventRepository events, UserRepository users, EventChangeNotifier notifier) {
         this.events = events;
         this.users = users;
         this.notifier = notifier;
     }
 
-    // ---------------------------------------------------------------- discovery (F5, F6)
+    // ==================== F5 search and F1 nearby ====================
 
+    /** Every filter is optional. Example: /api/events?q=music&city=Dhaka&price=free */
     @GetMapping
-    public List<EventSummary> search(@RequestParam(required = false) String q,
-                                     @RequestParam(required = false) Integer categoryId,
-                                     @RequestParam(required = false) String city,
-                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
-                                     @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate until,
-                                     @RequestParam(required = false) String price,
-                                     @RequestParam(required = false) Double lat,
-                                     @RequestParam(required = false) Double lng,
-                                     @RequestParam(required = false) Integer radiusKm)  {
-        String query = blankToNull(q);
+    public List<EventSummary> search(
+            @RequestParam(required = false) String q,
+            @RequestParam(required = false) Integer categoryId,
+            @RequestParam(required = false) String city,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
+            @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate until,
+            @RequestParam(required = false) String price,
+            @RequestParam(required = false) Double lat,
+            @RequestParam(required = false) Double lng,
+            @RequestParam(required = false) Integer radiusKm) {
+
+        String searchText = blankToNull(q);
         String priceFilter = blankToNull(price);
-        if (query != null && query.length() > 100) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Search text can be at most 100 characters.");
+
+        if (searchText != null && searchText.length() > MAX_SEARCH_LENGTH) {
+            throw badRequest("Search text can be at most 100 characters.");
         }
-        if (priceFilter != null && !List.of("free", "paid").contains(priceFilter)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Price must be free or paid.");
+        if (priceFilter != null && !priceFilter.equals("free") && !priceFilter.equals("paid")) {
+            throw badRequest("Price must be free or paid.");
         }
         if (from != null && until != null && from.isAfter(until)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The From date must be on or before the Until date.");
+            throw badRequest("The From date must be on or before the Until date.");
         }
-        if ((lat == null) != (lng == null)) {
-          throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Latitude and longitude must be given together.");
+
+        Integer radius = checkLocation(lat, lng, radiusKm);
+
+        return events.search(new EventFilter(
+                searchText, categoryId, blankToNull(city), from, until, priceFilter, lat, lng, radius));
+    }
+
+    /** F1: checks the user's position. Returns the radius to use, or null if no position was sent. */
+    private static Integer checkLocation(Double lat, Double lng, Integer radiusKm) {
+        if (lat == null && lng == null) {
+            return null;
         }
-        if (lat != null) {
-            if (!Double.isFinite(lat) || lat < -90 || lat > 90 || !Double.isFinite(lng) || lng < -180 || lng > 180) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The location is not valid.");
-            }
-            if (radiusKm == null) radiusKm = 10;
-            if (radiusKm < 1 || radiusKm > 100) {
-                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Radius must be between 1 and 100 km.");
-            }
-        } else {
-            radiusKm = null;
+        if (lat == null || lng == null) {
+            throw badRequest("Latitude and longitude must be given together.");
         }
-        return events.search(new EventFilter(query, categoryId, blankToNull(city), from, until, priceFilter,
-            lat, lng, radiusKm));
-            
+        if (!isValidPosition(lat, lng)) {
+            throw badRequest("The location is not valid.");
+        }
+
+        int radius = radiusKm == null ? DEFAULT_RADIUS_KM : radiusKm;
+        if (radius < 1 || radius > MAX_RADIUS_KM) {
+            throw badRequest("Radius must be between 1 and 100 km.");
+        }
+        return radius;
     }
 
     @GetMapping("/categories")
@@ -93,174 +112,197 @@ public class EventController {
         return events.categories();
     }
 
-    /** Public event details. Drafts and rejected submissions answer 404, the same as a missing event. */
+    // ==================== F6 event page ====================
+
+    /** Drafts and rejected events answer "not found", the same as an event that does not exist. */
     @GetMapping("/{id:\\d+}")
     public EventDetails details(@PathVariable int id) {
         return events.findPublicById(id)
-            .or(() -> events.findCancelledById(id))
-            .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "This event could not be found."));
+                .or(() -> events.findCancelledById(id))
+                .orElseThrow(() -> new ResponseStatusException(
+                        HttpStatus.NOT_FOUND, "This event could not be found."));
     }
 
-    /** Public audit trail. Drafts and admin-rejected events answer 404, the same as a missing event. */
+    // ==================== F17 change log ====================
+
     @GetMapping("/{id:\\d+}/changes")
     public List<EventChange> changes(@PathVariable int id) {
-        if (events.findPublicById(id).isEmpty() && events.findCancelledById(id).isEmpty()) {
-            throw new ResponseStatusException(HttpStatus.NOT_FOUND, "This event could not be found.");
-        }
+        details(id); // answers "not found" if this event is not public
         return events.findChanges(id);
     }
 
+    // ==================== F16 submit an event ====================
 
-    // ---------------------------------------------------------------- organizer
+    /** The fields of the event form. */
+    public record EventSubmission(
+            String title,
+            String description,
+            String startTime,
+            String endTime,
+            String venueName,
+            String venueAddress,
+            String areaName,
+            String categoryName,
+            String ticketUrl,
+            Double latitude,
+            Double longitude,
+            String posterUrl) {
+    }
 
-    public record EventSubmission(String title, String description, String startTime, String endTime,
-                                  String venueName, String venueAddress, String areaName,
-                                  String categoryName, String ticketUrl,
-                                  Double latitude, Double longitude,
-                                  String posterUrl) {}   // ADDED (poster)
-
+    /** A new event is saved as a DRAFT. It becomes public after an admin approves it. */
     @PostMapping
     @ResponseStatus(HttpStatus.CREATED)
-    public Map<String, String> create(@RequestBody EventSubmission s, Principal principal) {
-        var organizer = users.findByEmail(principal.getName())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        validate(s);
-        Timestamp start = parseTime(s.startTime());
-        Timestamp end = parseTime(s.endTime());
-        if (!end.after(start)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "End time must be after start time.");
-        }
-        events.create(organizer.id(), s.categoryName().trim(), s.venueName().trim(),
-                s.venueAddress().trim(), s.areaName().trim(),
-                s.latitude(), s.longitude(),
-                s.title().trim(), s.description() == null ? "" : s.description().trim(),
-                start, end, s.ticketUrl() == null || s.ticketUrl().isBlank() ? null : s.ticketUrl().trim(),
-                posterOrNull(s.posterUrl()));   // ADDED (poster)
+    public Map<String, String> create(@RequestBody EventSubmission form, Principal principal) {
+        int organizerId = CurrentUser.findId(principal, users);
+        checkForm(form);
+        Timestamp start = EventUpdateSupport.parseTime(form.startTime());
+        Timestamp end = EventUpdateSupport.parseTime(form.endTime());
+        EventUpdateSupport.checkTimeOrder(start, end);
+
+        events.create(
+                organizerId,
+                form.categoryName().trim(),
+                form.venueName().trim(),
+                form.venueAddress().trim(),
+                form.areaName().trim(),
+                form.latitude(),
+                form.longitude(),
+                form.title().trim(),
+                descriptionOf(form),
+                start,
+                end,
+                blankToNull(form.ticketUrl()),
+                blankToNull(form.posterUrl()));
         return Map.of("message", "Event submitted for review.");
     }
 
-    /** The organizer's own submissions in every status, including drafts and rejected ones. */
+    /** The organizer's own events in every status, including drafts and rejected ones. */
     @GetMapping("/mine")
     public List<Event> mine(Principal principal) {
-        var organizer = users.findByEmail(principal.getName())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        return events.findByOrganizerId(organizer.id());
+        return events.findByOrganizerId(CurrentUser.findId(principal, users));
     }
 
+    /** Edits a draft and sends it to the admins again. */
     @PutMapping("/{id}")
-    public Map<String, String> update(@PathVariable int id, @RequestBody EventSubmission s, Principal principal) {
-        var organizer = users.findByEmail(principal.getName())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        var existing = events.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
-        if (existing.organizerId() != organizer.id()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only edit your own events.");
+    public Map<String, String> update(@PathVariable int id, @RequestBody EventSubmission form,
+                                      Principal principal) {
+        int organizerId = CurrentUser.findId(principal, users);
+        Event event = findOwnEvent(id, organizerId);
+        if (!event.status().equals("DRAFT")) {
+            throw badRequest("Only draft events can be edited.");
         }
-        if (!"DRAFT".equals(existing.status())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Only draft events can be edited.");
-        }
-        validate(s);
-        Timestamp start = parseTime(s.startTime());
-        Timestamp end = parseTime(s.endTime());
-        if (!end.after(start)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "End time must be after start time.");
-        }
+
+        checkForm(form);
+        Timestamp start = EventUpdateSupport.parseTime(form.startTime());
+        Timestamp end = EventUpdateSupport.parseTime(form.endTime());
+        EventUpdateSupport.checkTimeOrder(start, end);
+
         try {
-            events.update(id, organizer.id(), s.categoryName().trim(), s.venueName().trim(),
-                    s.venueAddress().trim(), s.areaName().trim(),
-                    s.latitude(), s.longitude(),
-                    s.title().trim(), s.description() == null ? "" : s.description().trim(),
-                    start, end, s.ticketUrl() == null || s.ticketUrl().isBlank() ? null : s.ticketUrl().trim(),
-                    posterOrNull(s.posterUrl()));
-        } catch (EventNotEditableException e) {
+            events.update(
+                    id,
+                    organizerId,
+                    form.categoryName().trim(),
+                    form.venueName().trim(),
+                    form.venueAddress().trim(),
+                    form.areaName().trim(),
+                    form.latitude(),
+                    form.longitude(),
+                    form.title().trim(),
+                    descriptionOf(form),
+                    start,
+                    end,
+                    blankToNull(form.ticketUrl()),
+                    blankToNull(form.posterUrl()));
+        } catch (EventNotEditableException error) {
+            // An admin reviewed the event while the organizer was still editing it.
             throw new ResponseStatusException(HttpStatus.CONFLICT,
                     "This event was already reviewed and can no longer be edited.");
         }
         return Map.of("message", "Event updated and resubmitted for review.");
     }
 
+    // ==================== F17 change or cancel a published event ====================
+
     @PutMapping("/{id}/details")
-    public Map<String, String> updatePublishedDetails(@PathVariable int id,
-                                                      @RequestBody EventUpdateSupport.LiveEventUpdate update,
-                                                      Principal principal) {
-        var organizer = users.findByEmail(principal.getName())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        var existing = events.findById(id)
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
-        if (existing.organizerId() != organizer.id()) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only edit your own events.");
+    public Map<String, String> updatePublishedDetails(
+            @PathVariable int id,
+            @RequestBody EventUpdateSupport.LiveEventUpdate update,
+            Principal principal) {
+        int organizerId = CurrentUser.findId(principal, users);
+        Event event = findOwnEvent(id, organizerId);
+        if (event.status().equals("DRAFT") || event.status().equals("CANCELLED")) {
+            throw badRequest("Only published events can update live schedule, venue, or status.");
         }
-        if ("DRAFT".equals(existing.status()) || "CANCELLED".equals(existing.status())) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Only published events can update live schedule, venue, or status.");
-        }
-        String status = EventUpdateSupport.applyPublishedUpdate(existing, organizer.id(), update, events, notifier);
+
+        String status = EventUpdateSupport.applyPublishedUpdate(
+                event, organizerId, update, events, notifier);
         return Map.of(
                 "status", status,
                 "message", "Event details updated. Followers have been notified of any changes.");
     }
 
-    private void validate(EventSubmission s) {
-        if (s.title() == null || s.title().isBlank() || s.title().length() > 255) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Event title is required (max 255 characters).");
+    // ==================== Small helpers ====================
+
+    /** Finds an event and makes sure it belongs to this organizer. */
+    private Event findOwnEvent(int eventId, int organizerId) {
+        Event event = events.findById(eventId)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
+        if (event.organizerId() != organizerId) {
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only edit your own events.");
         }
-        if (s.startTime() == null || s.endTime() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Start and end times are required.");
+        return event;
+    }
+
+    private static void checkForm(EventSubmission form) {
+        if (isBlank(form.title()) || form.title().length() > 255) {
+            throw badRequest("Event title is required (max 255 characters).");
         }
-        if (s.venueName() == null || s.venueName().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Venue name is required.");
+        if (form.startTime() == null || form.endTime() == null) {
+            throw badRequest("Start and end times are required.");
         }
-        if (s.venueAddress() == null || s.venueAddress().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Venue address is required.");
+        if (isBlank(form.venueName())) {
+            throw badRequest("Venue name is required.");
         }
-        if (s.areaName() == null || s.areaName().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Area is required.");
+        if (isBlank(form.venueAddress())) {
+            throw badRequest("Venue address is required.");
         }
-        if (s.categoryName() == null || s.categoryName().isBlank()) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Category is required.");
+        if (isBlank(form.areaName())) {
+            throw badRequest("Area is required.");
         }
-        if (s.latitude() == null || s.longitude() == null) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Coordinates are required.");
+        if (isBlank(form.categoryName())) {
+            throw badRequest("Category is required.");
         }
-        if (s.latitude() < -90 || s.latitude() > 90 || s.longitude() < -180 || s.longitude() > 180) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                "Coordinates are not valid (latitude -90 to 90, longitude -180 to 180).");
+        if (form.latitude() == null || form.longitude() == null) {
+            throw badRequest("Coordinates are required.");
         }
-        // ADDED (poster): the poster link is optional, but if present it must be an http(s) URL
-        if (s.posterUrl() != null && !s.posterUrl().isBlank()
-                && (!s.posterUrl().trim().matches("^https?://\\S+$") || s.posterUrl().length() > 2000)) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "The poster link must be a valid http(s) URL.");
+        if (!isValidPosition(form.latitude(), form.longitude())) {
+            throw badRequest("Coordinates are not valid (latitude -90 to 90, longitude -180 to 180).");
+        }
+
+        // The poster is optional. If there is one, it must be a web link.
+        String poster = blankToNull(form.posterUrl());
+        if (poster != null && (poster.length() > 2000 || !poster.matches("https?://\\S+"))) {
+            throw badRequest("The poster link must be a valid http(s) URL.");
         }
     }
 
-    // ADDED (poster)
-    private String posterOrNull(String url) {
-        return url == null || url.isBlank() ? null : url.trim();
+    private static boolean isValidPosition(double lat, double lng) {
+        return lat >= -90 && lat <= 90 && lng >= -180 && lng <= 180;
     }
 
-    private Timestamp parseTime(String value) {
-        try {
-            return Timestamp.valueOf(LocalDateTime.parse(value));
-        } catch (Exception e) {
-            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Invalid date/time format.");
-        }
+    private static String descriptionOf(EventSubmission form) {
+        return form.description() == null ? "" : form.description().trim();
     }
 
-    private static String blankToNull(String value) {
-        return value == null || value.isBlank() ? null : value.trim();
+    private static boolean isBlank(String text) {
+        return text == null || text.isBlank();
     }
 
-    // ---------------------------------------------------------------- errors
-
-    @ExceptionHandler(ResponseStatusException.class)
-    public ResponseEntity<Map<String, String>> error(ResponseStatusException ex) {
-        return ResponseEntity.status(ex.getStatusCode())
-                .body(Map.of("message", ex.getReason() == null ? "Request could not be completed." : ex.getReason()));
+    private static String blankToNull(String text) {
+        return isBlank(text) ? null : text.trim();
     }
 
-    /** e.g. from=tomorrow or categoryId=music */
-    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
-    public ResponseEntity<Map<String, String>> invalidValue(MethodArgumentTypeMismatchException exception) {
-        return ResponseEntity.badRequest().body(Map.of("message", "The value for " + exception.getName() + " is not valid."));
+    private static ResponseStatusException badRequest(String message) {
+        return new ResponseStatusException(HttpStatus.BAD_REQUEST, message);
     }
 }

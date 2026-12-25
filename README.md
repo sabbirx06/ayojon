@@ -1,19 +1,45 @@
 # Ayojon
 
-CSE470 event discovery project using Spring MVC and PostgreSQL.
+Ayojon helps people in Bangladesh find events, plan their weekend and keep track of what they attended.
+It is a CSE470 project built with Java 21, Spring Boot, PostgreSQL and plain HTML, CSS and JavaScript.
 
-See [the MVC architecture and request flow](docs/mvc-architecture.md) for
-the Model, View, and Controller mapping and the current implementation scope.
+## Run it
 
-For an existing database, run the attendance milestone seed and backfill
-statements in [schema.sql](src/main/resources/schema.sql#L175) once when
-deploying F3. They can be run again safely.
+You need Java 21 and an internet connection. You do not need to install Maven: the `mvnw` files download it.
 
-For F4, apply the demo sponsor voucher seed at the end of
-[schema.sql](src/main/resources/schema.sql) to an existing database. To try it,
-sign in, open a sample event from **Events**, claim the voucher, and check
-**Your rewards** on your profile. The demo code is illustrative.
+1. Copy `src/main/resources/application.properties.example` to `application.properties` in the same folder.
+2. Put the database password in it, and set `spring.jpa.hibernate.ddl-auto=none`.
+3. Start the app:
+   - Windows: `.\mvnw.cmd spring-boot:run`
+   - Mac or Linux: `./mvnw spring-boot:run`
+4. Open http://localhost:8081. Press `Ctrl+C` in the terminal to stop.
 
-For F3 (dispute reports), run the `uq_dispute_report_open` unique index statement in
-[schema.sql](src/main/resources/schema.sql) once on an existing database. It is safe to run again and
-stops a user from filing the same open report twice. F2 (calendar export) needs no database change.
+After changing Java code, stop the app and start it again. After changing HTML, CSS or JavaScript, restart it too,
+then refresh the page with `Ctrl+F5`.
+
+## Where things are
+
+| Folder or file | What it holds |
+| --- | --- |
+| `pom.xml` | The list of libraries Maven downloads |
+| `src/main/java/com/ayojon/controller` | Receives browser requests and sends back answers |
+| `src/main/java/com/ayojon/model` | Data classes, and the `...Repository` classes that hold all SQL |
+| `src/main/java/com/ayojon/config` | Login and access rules |
+| `src/main/resources/static` | The website: `index.html`, `styles.css` and `assets/js` |
+| `src/main/resources/schema.sql` | The database tables |
+
+One request travels like this:
+
+```
+page (assets/js) -> controller -> repository -> database
+```
+
+## Setting up an existing database
+
+Run these parts of [schema.sql](src/main/resources/schema.sql) once. They are safe to run again.
+
+- **Badges (F3):** the attendance milestone seed and backfill statements.
+- **Vouchers (F4):** the demo sponsor voucher at the end of the file. Its code is only an example.
+- **Dispute reports (F14):** the `uq_dispute_report_open` index, which stops the same report being filed twice.
+
+More detail: [how the project is organised](docs/mvc-architecture.md), [the class diagram](class-diagram/Ayojon_Class_Diagram.png) and [the database diagram](docs/database/EER_DIAGRAM.md).

@@ -10,12 +10,14 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 
 /**
- * Detects changes to an event's time, venue, or status, persists follower notifications,
- * and publishes domain events so connected streams deliver them in real time.
+ * F12 (Nawshin): finds out what changed in an event and tells its followers.
+ * Each notification is saved in the database, then NotificationController sends it to the open pages.
  */
 @Service
 public class EventChangeNotifier {
-    private static final DateTimeFormatter DISPLAY_FMT = DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.ENGLISH);
+
+    private static final DateTimeFormatter DISPLAY_FORMAT =
+            DateTimeFormatter.ofPattern("MMM d, h:mm a", Locale.ENGLISH);
 
     private final NotificationRepository notifications;
     private final ApplicationEventPublisher publisher;
@@ -25,6 +27,7 @@ public class EventChangeNotifier {
         this.publisher = publisher;
     }
 
+    /** For example "Venue updated to Hall 2 (Banani)". Empty if nothing changed. */
     public String describeChanges(Event previous, LocalDateTime newStart, LocalDateTime newEnd,
                                   String newVenueName, String newVenueAddress, String newAreaName,
                                   String newStatus) {
@@ -53,7 +56,8 @@ public class EventChangeNotifier {
     public void notifyIfChanged(Event previous, LocalDateTime newStart, LocalDateTime newEnd,
                                 String newVenueName, String newVenueAddress, String newAreaName,
                                 String newStatus) {
-        String summary = describeChanges(previous, newStart, newEnd, newVenueName, newVenueAddress, newAreaName, newStatus);
+        String summary = describeChanges(previous, newStart, newEnd,
+                newVenueName, newVenueAddress, newAreaName, newStatus);
         if (summary.isEmpty()) {
             return;
         }
@@ -76,18 +80,27 @@ public class EventChangeNotifier {
         }
     }
 
-    static LocalDateTime parseDateTime(String raw) {
-        if (raw == null || raw.isBlank()) return null;
-        String normalized = raw.trim().replace(' ', 'T');
-        int tzIdx = Math.max(normalized.indexOf('+'), normalized.indexOf('Z'));
-        if (tzIdx > 10) normalized = normalized.substring(0, tzIdx);
-        return LocalDateTime.parse(normalized);
+    /** Reads a database time like "2026-11-20 18:00:00". A time zone at the end is cut off. */
+    static LocalDateTime parseDateTime(String text) {
+        if (text == null || text.isBlank()) {
+            return null;
+        }
+        String isoText = text.trim().replace(' ', 'T');
+        int zoneStart = Math.max(isoText.indexOf('+'), isoText.indexOf('Z'));
+        if (zoneStart > 0) {
+            isoText = isoText.substring(0, zoneStart);
+        }
+        return LocalDateTime.parse(isoText);
     }
 
     private static String formatSchedule(LocalDateTime start, LocalDateTime end) {
-        if (start == null) return "updated schedule";
-        if (end == null) return start.format(DISPLAY_FMT);
-        return start.format(DISPLAY_FMT) + " – " + end.format(DISPLAY_FMT);
+        if (start == null) {
+            return "updated schedule";
+        }
+        if (end == null) {
+            return start.format(DISPLAY_FORMAT);
+        }
+        return start.format(DISPLAY_FORMAT) + " – " + end.format(DISPLAY_FORMAT);
     }
 
     private static boolean equalsTrimmed(String a, String b) {

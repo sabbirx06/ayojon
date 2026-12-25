@@ -1,520 +1,513 @@
-import { $, $$, escapeHtml, toast, api } from './shared.js';
+/* F18 (Nawshin): the Admin Panel. It has four tables (pending events, all events, users, disputes)
+   and the pop-up where an admin approves, rejects or edits an event.
+   Hiding things here is only for looks: the server checks the ADMIN role on every /api/admin request. */
+import { $, escapeHtml, toast, api } from './shared.js';
 import { currentUser } from './auth.js';
+import { safeUrl } from './event-format.js';
 
-let currentReviewEvent = null;
+const JSON_HEADERS = { 'Content-Type': 'application/json' };
 
-function checkAdminAccess() {
-  const currentRole = currentUser ? ($('#demo-role')?.value || currentUser.role) : 'USER';
-  return Boolean(currentUser && currentRole === 'ADMIN');
+let openEvent = null; // the event shown in the pop-up
+let chosenDecision = null; // 'REVISION_REQUESTED' or 'REJECTED' while the admin writes a note
+
+function isAdmin() {
+  if (!currentUser) return false;
+  const role = $('#demo-role').value || currentUser.role;
+  return role === 'ADMIN';
 }
 
+// ==================== The numbers at the top ====================
+
 export async function loadDashboardStats() {
-  if (!checkAdminAccess()) return;
+  if (!isAdmin()) return;
   try {
     const stats = await api('/api/admin/stats');
-    if ($('#stat-pending-approvals')) $('#stat-pending-approvals').textContent = stats.pendingApprovals;
-    if ($('#stat-total-events')) $('#stat-total-events').textContent = stats.totalEvents;
-    if ($('#stat-total-users')) $('#stat-total-users').textContent = stats.totalUsers;
-    if ($('#stat-open-disputes')) $('#stat-open-disputes').textContent = stats.pendingDisputes;
+    $('#stat-pending-approvals').textContent = stats.pendingApprovals;
+    $('#stat-total-events').textContent = stats.totalEvents;
+    $('#stat-total-users').textContent = stats.totalUsers;
+    $('#stat-open-disputes').textContent = stats.pendingDisputes;
   } catch {
-    // Graceful fallback
+    // The tables below show their own error messages.
+  }
+}
+
+// ==================== The four tables ====================
+
+/**
+ * All four tables load in the same way, so they share this function.
+ * makeRow turns one item from the server into the HTML of one table row.
+ */
+async function loadTable({ url, body, columns, tab, tabName, loading, empty, error, makeRow }) {
+  const tableBody = $(body);
+
+  function showMessage(message, extraClass = '') {
+    tableBody.innerHTML = `
+      <tr><td colspan="${columns}" class="table-empty ${extraClass}">${escapeHtml(message)}</td></tr>`;
+  }
+
+  if (!isAdmin()) {
+    showMessage('Admin access required.');
+    return [];
+  }
+
+  showMessage(loading);
+  try {
+    const items = await api(url);
+    $(tab).textContent = `${tabName} (${items.length})`;
+    if (items.length === 0) {
+      showMessage(empty);
+    } else {
+      tableBody.innerHTML = items.map(makeRow).join('');
+    }
+    return items;
+  } catch (problem) {
+    showMessage(`${error}: ${problem.message}`, 'form-error');
+    return [];
   }
 }
 
 export async function loadPendingApprovals() {
-  const tbody = $('#pending-approval-rows');
-  if (!tbody) return;
-
-  if (!checkAdminAccess()) {
-    tbody.innerHTML = `<tr><td colspan="4" class="table-empty">Admin access required.</td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = `<tr><td colspan="4" class="table-empty">Loading pending event submissions...</td></tr>`;
-
-  try {
-    const list = await api('/api/admin/events/pending');
-
-    const tab = $('#approvals-tab');
-    if (tab) tab.textContent = `Pending Event Approvals (${list.length})`;
-
-    if (!list || list.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="4" class="table-empty">No pending event submissions to review. All caught up!</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = list.map(event => {
-      let statusTag = '';
-      if (event.latestDecision === 'RESUBMITTED') {
-        statusTag = `<span class="status-badge status-resubmitted">⟳ Resubmitted</span>`;
-      } else if (event.latestNote && event.latestNote.startsWith('[REVISION]')) {
-        statusTag = `<span class="status-badge status-revision">⚠ Awaiting Revision</span>`;
-      } else {
-        statusTag = `<span class="status-badge status-pending">⏳ New</span>`;
-      }
-
-      const submittedDate = event.createdAt ? new Date(event.createdAt).toLocaleDateString('en-US', {
-        month: 'short', day: 'numeric', year: 'numeric'
-      }) : '—';
-
-      return `
-        <tr data-event-row="${event.eventId}">
-          <td>
-            <div class="table-event-cell">
-              <strong>${escapeHtml(event.title)}</strong>
-              <small class="muted">${escapeHtml(event.categoryName || '')} · ⌖ ${escapeHtml(event.venueName || '')}</small>
-              <div style="margin-top:4px;">${statusTag}</div>
-            </div>
-          </td>
-          <td>${escapeHtml(event.organizerName || 'Organizer')}</td>
-          <td>${escapeHtml(submittedDate)}</td>
-          <td>
-            <div class="action-buttons-row" style="margin:0;">
-              <button type="button" class="btn btn-sm btn-primary" data-action="review-event" data-id="${event.eventId}">Review ↗</button>
-              <a class="btn btn-sm btn-outline" href="#event-detail?id=${event.eventId}">Event Page ↗</a>
-            </div>
-          </td>
-        </tr>`;
-    }).join('');
-
-    tbody.querySelectorAll('[data-action="review-event"]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const id = parseInt(btn.dataset.id, 10);
-        const item = list.find(e => e.eventId === id);
-        if (item) openReviewModal(item);
-      });
-    });
-
-  } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="4" class="table-empty form-error">Could not load pending events: ${escapeHtml(err.message)}</td></tr>`;
-  }
+  const events = await loadTable({
+    url: '/api/admin/events/pending',
+    body: '#pending-approval-rows',
+    columns: 4,
+    tab: '#approvals-tab',
+    tabName: 'Pending Event Approvals',
+    loading: 'Loading pending event submissions...',
+    empty: 'No pending event submissions to review. All caught up!',
+    error: 'Could not load pending events',
+    makeRow: pendingRow,
+  });
+  connectReviewButtons('#pending-approval-rows', events);
 }
 
 export async function loadAllOrganizerEvents() {
-  const tbody = $('#all-events-rows');
-  if (!tbody) return;
-
-  if (!checkAdminAccess()) {
-    tbody.innerHTML = `<tr><td colspan="4" class="table-empty">Admin access required.</td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = `<tr><td colspan="4" class="table-empty">Loading all organizer events...</td></tr>`;
-
-  try {
-    const list = await api('/api/admin/events');
-
-    const tab = $('#all-events-tab');
-    if (tab) tab.textContent = `All Organizer Events (${list.length})`;
-
-    if (!list || list.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="4" class="table-empty">No events found across organizers.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = list.map(event => {
-      let statusTag = '';
-      if (event.status === 'PUBLISHED') {
-        statusTag = `<span class="status-badge status-approved">✓ Published</span>`;
-      } else if (event.status === 'CANCELLED') {
-        statusTag = `<span class="status-badge status-rejected">✕ Rejected</span>`;
-      } else if (event.latestDecision === 'RESUBMITTED') {
-        statusTag = `<span class="status-badge status-resubmitted">⟳ Resubmitted</span>`;
-      } else if (event.latestNote && event.latestNote.startsWith('[REVISION]')) {
-        statusTag = `<span class="status-badge status-revision">⚠ Revision Requested</span>`;
-      } else {
-        statusTag = `<span class="status-badge status-pending">⏳ Pending Review</span>`;
-      }
-
-      const verifiedTag = event.verified
-        ? '<span class="trust-badge" style="margin-left:6px;">✧ Verified</span>'
-        : '<span class="badge badge-unverified" style="margin-left:6px;">Not verified</span>';
-      return `
-        <tr>
-          <td>
-            <div class="table-event-cell">
-              <strong>${escapeHtml(event.title)} ${verifiedTag}</strong>
-              <small class="muted">${escapeHtml(event.categoryName || '')} · ⌖ ${escapeHtml(event.venueName || '')}</small>
-            </div>
-          </td>
-          <td>${escapeHtml(event.organizerName || 'Organizer')}</td>
-          <td>${statusTag}</td>
-          <td>
-            <div class="action-buttons-row" style="margin:0;">
-              <button type="button" class="btn btn-sm btn-outline" data-action="inspect-event" data-id="${event.eventId}">Details ↗</button>
-              <a class="btn btn-sm btn-outline" href="#event-detail?id=${event.eventId}">Event Page ↗</a>
-            </div>
-          </td>
-        </tr>`;
-    }).join('');
-
-    tbody.querySelectorAll('[data-action="inspect-event"]').forEach(btn => {
-      btn.addEventListener('click', () => {
-        const id = parseInt(btn.dataset.id, 10);
-        const item = list.find(e => e.eventId === id);
-        if (item) openReviewModal(item);
-      });
-    });
-
-  } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="4" class="table-empty form-error">Could not load all events: ${escapeHtml(err.message)}</td></tr>`;
-  }
+  const events = await loadTable({
+    url: '/api/admin/events',
+    body: '#all-events-rows',
+    columns: 4,
+    tab: '#all-events-tab',
+    tabName: 'All Organizer Events',
+    loading: 'Loading all organizer events...',
+    empty: 'No events found across organizers.',
+    error: 'Could not load all events',
+    makeRow: eventRow,
+  });
+  connectReviewButtons('#all-events-rows', events);
 }
 
 export async function loadUsers() {
-  const tbody = $('#admin-user-rows');
-  if (!tbody) return;
-
-  if (!checkAdminAccess()) {
-    tbody.innerHTML = `<tr><td colspan="4" class="table-empty">Admin access required.</td></tr>`;
-    return;
-  }
-
-  tbody.innerHTML = `<tr><td colspan="4" class="table-empty">Loading user accounts...</td></tr>`;
-
-  try {
-    const list = await api('/api/admin/users');
-
-    const tab = $('#users-tab');
-    if (tab) tab.textContent = `Users & Roles (${list.length})`;
-
-    if (!list || list.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="4" class="table-empty">No users found.</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = list.map(u => {
-      let roleBadge = `<span class="badge">${escapeHtml(u.role)}</span>`;
-      if (u.role === 'ADMIN') {
-        roleBadge = `<span class="status-badge status-approved">ADMIN</span>`;
-      } else if (u.role === 'ORGANIZER') {
-        roleBadge = `<span class="status-badge status-resubmitted">ORGANIZER</span>`;
-      } else {
-        roleBadge = `<span class="status-badge status-pending">ATTENDEE</span>`;
-      }
-
-      return `
-        <tr>
-          <td><strong>${escapeHtml(u.name)}</strong></td>
-          <td>${escapeHtml(u.email)}</td>
-          <td>${roleBadge}</td>
-          <td>${u.points ?? 0} pts</td>
-        </tr>`;
-    }).join('');
-  } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="4" class="table-empty form-error">Could not load users: ${escapeHtml(err.message)}</td></tr>`;
-  }
+  await loadTable({
+    url: '/api/admin/users',
+    body: '#admin-user-rows',
+    columns: 4,
+    tab: '#users-tab',
+    tabName: 'Users & Roles',
+    loading: 'Loading user accounts...',
+    empty: 'No users found.',
+    error: 'Could not load users',
+    makeRow: userRow,
+  });
 }
 
 export async function loadDisputes() {
-  const tbody = $('#dispute-report-rows');
-  if (!tbody) return;
+  await loadTable({
+    url: '/api/admin/disputes',
+    body: '#dispute-report-rows',
+    columns: 5,
+    tab: '#disputes-tab',
+    tabName: 'Dispute Reports',
+    loading: 'Loading dispute reports...',
+    empty: 'No community disputes reported. All clear!',
+    error: 'Could not load disputes',
+    makeRow: disputeRow,
+  });
+}
 
-  if (!checkAdminAccess()) {
-    tbody.innerHTML = `<tr><td colspan="5" class="table-empty">Admin access required.</td></tr>`;
+/** Each review button opens the pop-up for the event in its row. */
+function connectReviewButtons(body, events) {
+  for (const button of $(body).querySelectorAll('[data-review-id]')) {
+    const event = events.find((item) => item.eventId === Number(button.dataset.reviewId));
+    button.addEventListener('click', () => openReviewModal(event));
+  }
+}
+
+// ==================== One row of each table ====================
+
+function badge(style, text) {
+  return `<span class="status-badge status-${style}">${escapeHtml(text)}</span>`;
+}
+
+/** The server marks a revision request by starting the note with [REVISION]. */
+function isWaitingForRevision(event) {
+  return Boolean(event.latestNote && event.latestNote.startsWith('[REVISION]'));
+}
+
+function eventButtons(event, label, style) {
+  return `
+    <div class="action-buttons-row" style="margin:0;">
+      <button type="button" class="btn btn-sm ${style}" data-review-id="${event.eventId}">${label}</button>
+      <a class="btn btn-sm btn-outline" href="#event-detail?id=${event.eventId}">Event Page ↗</a>
+    </div>`;
+}
+
+function pendingRow(event) {
+  let status = badge('pending', '⏳ New');
+  if (event.latestDecision === 'RESUBMITTED') {
+    status = badge('resubmitted', '⟳ Resubmitted');
+  } else if (isWaitingForRevision(event)) {
+    status = badge('revision', '⚠ Awaiting Revision');
+  }
+
+  return `
+    <tr data-event-row="${event.eventId}">
+      <td>
+        <div class="table-event-cell">
+          <strong>${escapeHtml(event.title)}</strong>
+          <small class="muted">${escapeHtml(event.categoryName)} · ⌖ ${escapeHtml(event.venueName)}</small>
+          <div style="margin-top:4px;">${status}</div>
+        </div>
+      </td>
+      <td>${escapeHtml(event.organizerName || 'Organizer')}</td>
+      <td>${formatDate(event.createdAt)}</td>
+      <td>${eventButtons(event, 'Review ↗', 'btn-primary')}</td>
+    </tr>`;
+}
+
+function eventRow(event) {
+  let status = badge('pending', '⏳ Pending Review');
+  if (event.status === 'PUBLISHED') {
+    status = badge('approved', '✓ Published');
+  } else if (event.status === 'CANCELLED') {
+    status = badge('rejected', '✕ Rejected');
+  } else if (event.latestDecision === 'RESUBMITTED') {
+    status = badge('resubmitted', '⟳ Resubmitted');
+  } else if (isWaitingForRevision(event)) {
+    status = badge('revision', '⚠ Revision Requested');
+  }
+
+  const verified = event.verified
+    ? '<span class="trust-badge" style="margin-left:6px;">✧ Verified</span>'
+    : '<span class="badge badge-unverified" style="margin-left:6px;">Not verified</span>';
+
+  return `
+    <tr>
+      <td>
+        <div class="table-event-cell">
+          <strong>${escapeHtml(event.title)} ${verified}</strong>
+          <small class="muted">${escapeHtml(event.categoryName)} · ⌖ ${escapeHtml(event.venueName)}</small>
+        </div>
+      </td>
+      <td>${escapeHtml(event.organizerName || 'Organizer')}</td>
+      <td>${status}</td>
+      <td>${eventButtons(event, 'Details ↗', 'btn-outline')}</td>
+    </tr>`;
+}
+
+function userRow(user) {
+  let role = badge('pending', 'ATTENDEE');
+  if (user.role === 'ADMIN') role = badge('approved', 'ADMIN');
+  if (user.role === 'ORGANIZER') role = badge('resubmitted', 'ORGANIZER');
+
+  return `
+    <tr>
+      <td><strong>${escapeHtml(user.name)}</strong></td>
+      <td>${escapeHtml(user.email)}</td>
+      <td>${role}</td>
+      <td>${user.points || 0} pts</td>
+    </tr>`;
+}
+
+function disputeRow(dispute) {
+  let status = badge('pending', `⏳ ${dispute.status}`);
+  if (dispute.status === 'RESOLVED') status = badge('approved', '✓ Resolved');
+  if (dispute.status === 'DISMISSED') status = badge('rejected', 'Dismissed');
+
+  let buttons = `
+    <div class="action-buttons-row" style="margin:0;">
+      <button type="button" class="btn btn-sm btn-primary" data-dispute-id="${dispute.reportId}" data-new-status="RESOLVED">Resolve</button>
+      <button type="button" class="btn btn-sm btn-outline" data-dispute-id="${dispute.reportId}" data-new-status="DISMISSED">Dismiss</button>
+    </div>`;
+  if (dispute.status === 'RESOLVED' || dispute.status === 'DISMISSED') {
+    buttons = '<small class="muted">Archived</small>';
+  }
+
+  let details = '';
+  if (dispute.details) {
+    details = `<p class="muted small" style="margin:2px 0 0;">${escapeHtml(dispute.details)}</p>`;
+  }
+
+  return `
+    <tr>
+      <td><strong>${escapeHtml(dispute.eventTitle || `Event #${dispute.eventId}`)}</strong></td>
+      <td>${escapeHtml(dispute.reporterName || `User #${dispute.reporterId}`)}</td>
+      <td><strong>${escapeHtml(dispute.reason)}</strong>${details}</td>
+      <td>${status}</td>
+      <td>${buttons}</td>
+    </tr>`;
+}
+
+async function changeDisputeStatus(button) {
+  const status = button.dataset.newStatus;
+  try {
+    await api(`/api/admin/disputes/${button.dataset.disputeId}/status`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ status }),
+    });
+    toast(`Dispute marked as ${status}.`);
+    await loadDisputes();
+    await loadDashboardStats();
+  } catch (error) {
+    toast(error.message || 'Could not update dispute status.');
+  }
+}
+
+// ==================== The review pop-up ====================
+
+export async function openReviewModal(event) {
+  openEvent = event;
+  showEventDetails(event);
+  await showReviewHistory(event);
+
+  // A draft can be approved or rejected. Any other event can only be edited.
+  const isDraft = event.status === 'DRAFT';
+  $('#modal-review-form').reset();
+  hideNoteForm();
+  $('#review-action-selection').hidden = !isDraft;
+  $('#admin-published-actions').hidden = isDraft;
+  if (!isDraft) fillEditForm(event);
+
+  $('#admin-review-modal').showModal();
+}
+
+function showEventDetails(event) {
+  const verifiedBadge = $('#modal-event-verified-badge');
+  verifiedBadge.textContent = event.verified ? '✧ Verified' : 'Not verified';
+  verifiedBadge.className = event.verified ? 'trust-badge' : 'badge badge-unverified';
+  verifiedBadge.hidden = false;
+
+  $('#modal-event-title').textContent = event.title || 'Untitled Event';
+  $('#modal-open-event-page').href = `#event-detail?id=${event.eventId}`;
+  $('#modal-event-organizer').textContent = event.organizerName || 'Unknown';
+  $('#modal-event-category').textContent = event.categoryName || 'General';
+  $('#modal-event-venue').textContent = event.venueName
+    ? `${event.venueName} (${event.areaName || ''})`
+    : 'TBD';
+  $('#modal-event-schedule').textContent =
+    `${formatDateTime(event.startTime)} → ${formatDateTime(event.endTime)}`;
+  $('#modal-event-description').textContent = event.description || 'No description provided.';
+
+  const ticketLink = $('#modal-event-tickets');
+  const ticketUrl = safeUrl(event.ticketUrl);
+  ticketLink.parentElement.hidden = !ticketUrl;
+  if (ticketUrl) {
+    ticketLink.href = ticketUrl;
+    ticketLink.textContent = ticketUrl;
+  }
+}
+
+async function showReviewHistory(event) {
+  const box = $('#modal-review-history');
+  box.hidden = true;
+  try {
+    const reviews = await api(`/api/admin/events/${event.eventId}/reviews`);
+    if (reviews.length === 0) return;
+
+    let rows = '';
+    for (const review of reviews) {
+      const note = (review.note || '').replace(/^\[REVISION\]\s*/, '');
+      rows += `
+        <li>
+          <strong>${escapeHtml(review.decision)}</strong> by ${escapeHtml(review.adminName)}
+          <span class="muted small">${formatDateTime(review.verifiedAt)}</span>
+          ${note ? `<p class="review-history-note">${escapeHtml(note)}</p>` : ''}
+        </li>`;
+    }
+    box.innerHTML = `<h4>Review History</h4><ul class="review-history-list">${rows}</ul>`;
+    box.hidden = false;
+  } catch {
+    // The admin can still review the event without its history.
+  }
+}
+
+function fillEditForm(event) {
+  $('#admin-edit-start').value = toInputTime(event.startTime);
+  $('#admin-edit-end').value = toInputTime(event.endTime);
+  $('#admin-edit-venue').value = event.venueName || '';
+  $('#admin-edit-area').value = event.areaName || '';
+  $('#admin-edit-address').value = event.venueAddress || event.venueName || '';
+  $('#admin-edit-status').value = event.status || 'PUBLISHED';
+}
+
+// ==================== Decisions ====================
+
+async function sendDecision(decision, note, successMessage) {
+  try {
+    await api(`/api/admin/events/${openEvent.eventId}/review`, {
+      method: 'POST',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({ decision, note }),
+    });
+    toast(successMessage);
+    $('#admin-review-modal').close();
+    await loadDashboardStats();
+    await loadPendingApprovals();
+    await loadAllOrganizerEvents();
+  } catch (error) {
+    toast(error.message || 'Action could not be completed.');
+  }
+}
+
+function approveEvent() {
+  if (!openEvent) return;
+  const title = openEvent.title;
+  const sure = confirm(`Are you sure you want to APPROVE "${title}" and publish it?`);
+  if (!sure) return;
+
+  sendDecision(
+    'APPROVED',
+    'Approved by admin',
+    `Event "${title}" has been approved and published!`,
+  );
+}
+
+function askForRevisionNote() {
+  chosenDecision = 'REVISION_REQUESTED';
+  showNoteForm({
+    label: 'Please specify what the organizer should revise:',
+    example: 'e.g. Please provide a more descriptive event schedule and confirm the venue booking.',
+    buttonText: 'Send Revision Request ↗',
+    buttonStyle: 'btn btn-primary',
+  });
+}
+
+function askForRejectionNote() {
+  chosenDecision = 'REJECTED';
+  showNoteForm({
+    label: 'Reason for rejection (will be sent to organizer):',
+    example: 'e.g. This event does not comply with community guidelines.',
+    buttonText: 'Confirm Rejection',
+    buttonStyle: 'btn btn-outline',
+  });
+}
+
+function showNoteForm({ label, example, buttonText, buttonStyle }) {
+  $('#review-action-selection').hidden = true;
+  $('#review-note-container').hidden = false;
+  $('#review-note-label').textContent = label;
+  $('#review-note-input').placeholder = example;
+  $('#review-note-input').required = true;
+
+  const button = $('#btn-confirm-action');
+  button.textContent = buttonText;
+  button.className = buttonStyle;
+  button.hidden = false;
+}
+
+function hideNoteForm() {
+  chosenDecision = null;
+  $('#review-note-container').hidden = true;
+  $('#btn-confirm-action').hidden = true;
+}
+
+function submitNote(submitEvent) {
+  submitEvent.preventDefault(); // stop the browser from reloading the page
+  if (!openEvent || !chosenDecision) return;
+
+  const note = $('#review-note-input').value.trim();
+  if (!note) {
+    toast('Please enter a note.');
     return;
   }
 
-  tbody.innerHTML = `<tr><td colspan="5" class="table-empty">Loading dispute reports...</td></tr>`;
+  const message =
+    chosenDecision === 'REVISION_REQUESTED'
+      ? 'Revision request sent to organizer.'
+      : `Event "${openEvent.title}" rejected.`;
+  sendDecision(chosenDecision, note, message);
+}
 
+/** Saves a new time, venue or status for an event that was already reviewed. */
+async function saveEventDetails() {
+  if (!openEvent) return;
   try {
-    const list = await api('/api/admin/disputes');
-
-    const tab = $('#disputes-tab');
-    if (tab) tab.textContent = `Dispute Reports (${list.length})`;
-
-    if (!list || list.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="5" class="table-empty">No community disputes reported. All clear!</td></tr>`;
-      return;
-    }
-
-    tbody.innerHTML = list.map(d => {
-      let statusTag = '';
-      if (d.status === 'RESOLVED') {
-        statusTag = `<span class="status-badge status-approved">✓ Resolved</span>`;
-      } else if (d.status === 'DISMISSED') {
-        statusTag = `<span class="status-badge status-rejected">Dismissed</span>`;
-      } else {
-        statusTag = `<span class="status-badge status-pending">⏳ ${escapeHtml(d.status)}</span>`;
-      }
-
-      const actions = d.status === 'RESOLVED' || d.status === 'DISMISSED'
-        ? `<small class="muted">Archived</small>`
-        : `<div class="action-buttons-row" style="margin:0;">
-             <button type="button" class="btn btn-sm btn-primary" data-dispute-resolve="${d.reportId}">Resolve</button>
-             <button type="button" class="btn btn-sm btn-outline" data-dispute-dismiss="${d.reportId}">Dismiss</button>
-           </div>`;
-
-      return `
-        <tr>
-          <td><strong>${escapeHtml(d.eventTitle || `Event #${d.eventId}`)}</strong></td>
-          <td>${escapeHtml(d.reporterName || `User #${d.reporterId}`)}</td>
-          <td>
-            <strong>${escapeHtml(d.reason)}</strong>
-            ${d.details ? `<p class="muted small" style="margin:2px 0 0;">${escapeHtml(d.details)}</p>` : ''}
-          </td>
-          <td>${statusTag}</td>
-          <td>${actions}</td>
-        </tr>`;
-    }).join('');
-
-    tbody.querySelectorAll('[data-dispute-resolve]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const id = btn.dataset.disputeResolve;
-        try {
-          await api(`/api/admin/disputes/${id}/status`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: 'RESOLVED' })
-          });
-          toast('Dispute marked as RESOLVED.');
-          await loadDisputes();
-          await loadDashboardStats();
-        } catch (e) {
-          toast(e.message || 'Could not update dispute status.');
-        }
-      });
+    const answer = await api(`/api/admin/events/${openEvent.eventId}/details`, {
+      method: 'PUT',
+      headers: JSON_HEADERS,
+      body: JSON.stringify({
+        startTime: $('#admin-edit-start').value,
+        endTime: $('#admin-edit-end').value,
+        venueName: $('#admin-edit-venue').value.trim(),
+        venueAddress: $('#admin-edit-address').value.trim(),
+        areaName: $('#admin-edit-area').value.trim(),
+        latitude: openEvent.latitude ?? 23.8103, // the centre of Dhaka if none was saved
+        longitude: openEvent.longitude ?? 90.4125,
+        status: $('#admin-edit-status').value,
+      }),
     });
-
-    tbody.querySelectorAll('[data-dispute-dismiss]').forEach(btn => {
-      btn.addEventListener('click', async () => {
-        const id = btn.dataset.disputeDismiss;
-        try {
-          await api(`/api/admin/disputes/${id}/status`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ status: 'DISMISSED' })
-          });
-          toast('Dispute marked as DISMISSED.');
-          await loadDisputes();
-          await loadDashboardStats();
-        } catch (e) {
-          toast(e.message || 'Could not update dispute status.');
-        }
-      });
-    });
-
-  } catch (err) {
-    tbody.innerHTML = `<tr><td colspan="5" class="table-empty form-error">Could not load disputes: ${escapeHtml(err.message)}</td></tr>`;
+    toast(answer?.message || 'Event updated and followers notified.');
+    $('#admin-review-modal').close();
+    await loadAllOrganizerEvents();
+    await loadDashboardStats();
+  } catch (error) {
+    toast(error.message || 'Could not update event details.');
   }
 }
 
-export async function openReviewModal(event) {
-  currentReviewEvent = event;
-  const modal = $('#admin-review-modal');
-  if (!modal) return;
+// ==================== Dates ====================
 
-  $('#modal-event-title').textContent = event.title || 'Untitled Event';
-  const modalVerified = $('#modal-event-verified-badge');
-  if (modalVerified) {
-    modalVerified.textContent = event.verified ? '✧ Verified' : 'Not verified';
-    modalVerified.className = event.verified ? 'trust-badge' : 'badge badge-unverified';
-    modalVerified.hidden = false;
-  }
-  const modalEventPageLink = $('#modal-open-event-page');
-  if (modalEventPageLink) {
-    modalEventPageLink.href = `#event-detail?id=${event.eventId}`;
-  }
-  $('#modal-event-organizer').textContent = event.organizerName || 'Unknown';
-  $('#modal-event-category').textContent = event.categoryName || 'General';
-  $('#modal-event-venue').textContent = event.venueName ? `${event.venueName} (${event.areaName || ''})` : 'TBD';
-  $('#modal-event-schedule').textContent = `${formatDateTime(event.startTime)} → ${formatDateTime(event.endTime)}`;
-  $('#modal-event-description').textContent = event.description || 'No description provided.';
-  
-  const ticketLinkEl = $('#modal-event-tickets');
-  if (event.ticketUrl) {
-    ticketLinkEl.href = event.ticketUrl;
-    ticketLinkEl.textContent = event.ticketUrl;
-    ticketLinkEl.parentElement.hidden = false;
-  } else {
-    ticketLinkEl.parentElement.hidden = true;
-  }
-
-  // Load review history
-  const historyContainer = $('#modal-review-history');
-  if (historyContainer) {
-    try {
-      const history = await api(`/api/admin/events/${event.eventId}/reviews`);
-      if (history && history.length > 0) {
-        historyContainer.hidden = false;
-        historyContainer.innerHTML = `
-          <h4>Review History</h4>
-          <ul class="review-history-list">
-            ${history.map(r => `
-              <li>
-                <strong>${escapeHtml(r.decision)}</strong> by ${escapeHtml(r.adminName)} 
-                <span class="muted small">${formatDateTime(r.verifiedAt)}</span>
-                ${r.note ? `<p class="review-history-note">${escapeHtml(r.note.replace(/^\[REVISION\]\s*/, ''))}</p>` : ''}
-              </li>
-            `).join('')}
-          </ul>`;
-      } else {
-        historyContainer.hidden = true;
-      }
-    } catch {
-      historyContainer.hidden = true;
-    }
-  }
-
-  // Reset decision action box
-  const actionForm = $('#modal-review-form');
-  if (actionForm) actionForm.reset();
-  $('#review-note-container').hidden = true;
-  $('#btn-confirm-action').hidden = true;
-
-  const isDraft = event.status === 'DRAFT';
-  $('#review-action-selection').hidden = !isDraft;
-  const publishedActions = $('#admin-published-actions');
-  if (publishedActions) {
-    publishedActions.hidden = isDraft;
-    if (!isDraft) {
-      if ($('#admin-edit-start')) $('#admin-edit-start').value = event.startTime ? event.startTime.replace(' ', 'T').slice(0, 16) : '';
-      if ($('#admin-edit-end')) $('#admin-edit-end').value = event.endTime ? event.endTime.replace(' ', 'T').slice(0, 16) : '';
-      if ($('#admin-edit-venue')) $('#admin-edit-venue').value = event.venueName || '';
-      if ($('#admin-edit-area')) $('#admin-edit-area').value = event.areaName || '';
-      if ($('#admin-edit-address')) $('#admin-edit-address').value = event.venueAddress || event.venueName || '';
-      if ($('#admin-edit-status')) $('#admin-edit-status').value = event.status || 'PUBLISHED';
-    }
-  }
-
-  modal.showModal();
+function formatDate(value) {
+  if (!value) return '—';
+  const options = { month: 'short', day: 'numeric', year: 'numeric' };
+  return new Date(value).toLocaleDateString('en-US', options);
 }
 
-function formatDateTime(val) {
-  if (!val) return 'TBD';
-  return new Date(val).toLocaleString('en-US', {
-    month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit'
+function formatDateTime(value) {
+  if (!value) return 'TBD';
+  return new Date(value).toLocaleString('en-US', {
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
   });
 }
+
+/** Turns "2026-11-20 18:00:00" into "2026-11-20T18:00", which a date-time input needs. */
+function toInputTime(value) {
+  return (value || '').replace(' ', 'T').slice(0, 16);
+}
+
+// ==================== Start ====================
 
 export function initAdminView() {
-  document.addEventListener('ayojon:viewchange', e => {
-    if (e.detail?.view === 'admin') {
-      loadDashboardStats();
-      loadPendingApprovals();
-      loadAllOrganizerEvents();
-      loadUsers();
-      loadDisputes();
-    }
+  document.addEventListener('ayojon:viewchange', (event) => {
+    if (event.detail.view !== 'admin') return;
+    loadDashboardStats();
+    loadPendingApprovals();
+    loadAllOrganizerEvents();
+    loadUsers();
+    loadDisputes();
   });
 
-  $('#approvals-tab')?.addEventListener('click', loadPendingApprovals);
-  $('#all-events-tab')?.addEventListener('click', loadAllOrganizerEvents);
-  $('#users-tab')?.addEventListener('click', loadUsers);
-  $('#disputes-tab')?.addEventListener('click', loadDisputes);
+  $('#approvals-tab').addEventListener('click', loadPendingApprovals);
+  $('#all-events-tab').addEventListener('click', loadAllOrganizerEvents);
+  $('#users-tab').addEventListener('click', loadUsers);
+  $('#disputes-tab').addEventListener('click', loadDisputes);
 
-  // Wire up review modal buttons
-  const modal = $('#admin-review-modal');
-  if (!modal) return;
-
-  let selectedDecision = null;
-
-  $('#btn-approve-event')?.addEventListener('click', async () => {
-    if (!currentReviewEvent) return;
-    if (!confirm(`Are you sure you want to APPROVE "${currentReviewEvent.title}" and publish it?`)) return;
-
-    try {
-      await api(`/api/admin/events/${currentReviewEvent.eventId}/review`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision: 'APPROVED', note: 'Approved by admin' })
-      });
-      toast(`Event "${currentReviewEvent.title}" has been approved and published!`);
-      modal.close();
-      await loadDashboardStats();
-      await loadPendingApprovals();
-      await loadAllOrganizerEvents();
-    } catch (err) {
-      toast(err.message || 'Could not approve event.');
-    }
+  $('#dispute-report-rows').addEventListener('click', (event) => {
+    const button = event.target.closest('[data-dispute-id]');
+    if (button) changeDisputeStatus(button);
   });
 
-  $('#btn-admin-save-details')?.addEventListener('click', async () => {
-    if (!currentReviewEvent) return;
-    try {
-      const payload = {
-        startTime: $('#admin-edit-start')?.value,
-        endTime: $('#admin-edit-end')?.value,
-        venueName: $('#admin-edit-venue')?.value?.trim(),
-        venueAddress: $('#admin-edit-address')?.value?.trim(),
-        areaName: $('#admin-edit-area')?.value?.trim(),
-        latitude: currentReviewEvent.latitude ?? 23.8103,
-        longitude: currentReviewEvent.longitude ?? 90.4125,
-        status: $('#admin-edit-status')?.value
-      };
-      const res = await api(`/api/admin/events/${currentReviewEvent.eventId}/details`, {
-        method: 'PUT',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(payload)
-      });
-      toast(res?.message || 'Event updated and followers notified.');
-      modal.close();
-      await loadAllOrganizerEvents();
-      await loadDashboardStats();
-    } catch (err) {
-      toast(err.message || 'Could not update event details.');
-    }
-  });
-
-  $('#btn-request-revision')?.addEventListener('click', () => {
-    selectedDecision = 'REVISION_REQUESTED';
-    $('#review-action-selection').hidden = true;
-    $('#review-note-container').hidden = false;
-    $('#review-note-label').textContent = 'Please specify what the organizer should revise:';
-    $('#review-note-input').placeholder = 'e.g. Please provide a more descriptive event schedule and confirm the venue booking.';
-    $('#review-note-input').required = true;
-    $('#btn-confirm-action').textContent = 'Send Revision Request ↗';
-    $('#btn-confirm-action').className = 'btn btn-primary';
-    $('#btn-confirm-action').hidden = false;
-  });
-
-  $('#btn-reject-event')?.addEventListener('click', () => {
-    selectedDecision = 'REJECTED';
-    $('#review-action-selection').hidden = true;
-    $('#review-note-container').hidden = false;
-    $('#review-note-label').textContent = 'Reason for rejection (will be sent to organizer):';
-    $('#review-note-input').placeholder = 'e.g. This event does not comply with community guidelines.';
-    $('#review-note-input').required = true;
-    $('#btn-confirm-action').textContent = 'Confirm Rejection';
-    $('#btn-confirm-action').className = 'btn btn-outline';
-    $('#btn-confirm-action').hidden = false;
-  });
-
-  $('#btn-cancel-action')?.addEventListener('click', () => {
-    selectedDecision = null;
+  $('#btn-approve-event').addEventListener('click', approveEvent);
+  $('#btn-request-revision').addEventListener('click', askForRevisionNote);
+  $('#btn-reject-event').addEventListener('click', askForRejectionNote);
+  $('#btn-cancel-action').addEventListener('click', () => {
+    hideNoteForm();
     $('#review-action-selection').hidden = false;
-    $('#review-note-container').hidden = true;
-    $('#btn-confirm-action').hidden = true;
   });
-
-  $('#modal-review-form')?.addEventListener('submit', async e => {
-    e.preventDefault();
-    if (!currentReviewEvent || !selectedDecision) return;
-
-    const note = $('#review-note-input').value.trim();
-    if (!note) {
-      toast('Please enter a note.');
-      return;
-    }
-
-    try {
-      await api(`/api/admin/events/${currentReviewEvent.eventId}/review`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision: selectedDecision, note })
-      });
-
-      if (selectedDecision === 'REVISION_REQUESTED') {
-        toast('Revision request sent to organizer.');
-      } else {
-        toast(`Event "${currentReviewEvent.title}" rejected.`);
-      }
-      modal.close();
-      await loadDashboardStats();
-      await loadPendingApprovals();
-      await loadAllOrganizerEvents();
-    } catch (err) {
-      toast(err.message || 'Action could not be completed.');
-    }
-  });
+  $('#modal-review-form').addEventListener('submit', submitNote);
+  $('#btn-admin-save-details').addEventListener('click', saveEventDetails);
 }

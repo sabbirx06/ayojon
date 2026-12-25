@@ -1,54 +1,70 @@
+/* F8 (Tasnia): trending events on the Events page.
+   The server ranks events by how many different people saved them in the last 7 days. */
 import { api, escapeHtml } from './shared.js';
 import { eventCard, hideBrokenPosters } from './event-card.js';
 
-/* --- VIEW: trending this week (Tasnia, Sprint 2, F8) ---
- * Upcoming published events ranked by how many different people saved them in the last 7 days.
- */
-export function createTrending({request = api, root = document, onRendered = () => {}}) {
-  const $ = selector => root.querySelector(selector);
-  let latest = 0;
-  hideBrokenPosters($('#trending-events-grid'));
+/** onRendered runs after new cards are on the page. The tests replace request and root. */
+export function createTrending({ request = api, root = document, onRendered = () => {} }) {
+  const grid = root.querySelector('#trending-events-grid');
+  const count = root.querySelector('#trending-count');
+  const messageBox = root.querySelector('#trending-feedback');
+  let loadNumber = 0; // the newest load; older answers are ignored
 
-  function feedback(title, message = '') {
-    $('#trending-events-grid').innerHTML = '';
-    $('#trending-feedback').innerHTML = `<h2>${escapeHtml(title)}</h2>${message ? `<p>${escapeHtml(message)}</p>` : ''}`;
-    $('#trending-feedback').hidden = false;
+  hideBrokenPosters(grid);
+
+  /** With quiet, the old cards stay on the page until the new ones arrive. */
+  async function load({ quiet = false } = {}) {
+    loadNumber++;
+    const thisLoad = loadNumber;
+    if (!quiet) {
+      count.textContent = '';
+      showMessage('Finding what people are saving…');
+    }
+
+    try {
+      const items = await request('/api/events/trending');
+      if (thisLoad !== loadNumber) return;
+      showItems(items);
+    } catch (error) {
+      if (thisLoad !== loadNumber) return;
+      showMessage('Trending events could not be loaded.', error.message);
+    }
   }
 
-  const saves = count => `${count} save${count === 1 ? '' : 's'} this week`;
+  function showItems(items) {
+    if (items.length === 0) {
+      count.textContent = '';
+      showMessage(
+        'Nothing is trending yet.',
+        'When people save upcoming events with ♡, the most saved ones of the week show up here.',
+      );
+      return;
+    }
+    count.textContent = `Top ${items.length}`;
+    messageBox.hidden = true;
+    grid.innerHTML = items.map(trendingCard).join('');
+    onRendered();
+  }
 
-  function card(item) {
+  function trendingCard(item) {
+    const saves = item.weeklySaves === 1 ? '1 save' : `${item.weeklySaves} saves`;
     return eventCard(item.event, {
-      image:`<span class="rank-chip" aria-label="Rank ${item.rank}">#${item.rank}</span>`,
-      meta:`<span class="saves-badge">♥ ${escapeHtml(saves(item.weeklySaves))}</span>`,
+      image: `<span class="rank-chip" aria-label="Rank ${item.rank}">#${item.rank}</span>`,
+      meta: `<span class="saves-badge">♥ ${saves} this week</span>`,
     });
   }
 
-  async function load({quiet = false} = {}) {
-    const request_ = ++latest;
-    if (!quiet) {
-      $('#trending-count').textContent = '';
-      feedback('Finding what people are saving…');
-    }
-    try {
-      const items = await request('/api/events/trending');
-      if (request_ !== latest) return;
-      $('#trending-count').textContent = items.length ? `Top ${items.length}` : '';
-      if (!items.length) {
-        feedback('Nothing is trending yet.', 'When people save upcoming events with ♡, the most saved ones of the week show up here.');
-        return;
-      }
-      $('#trending-feedback').hidden = true;
-      $('#trending-events-grid').innerHTML = items.map(card).join('');
-      onRendered();
-    } catch (error) {
-      if (request_ !== latest) return;
-      feedback('Trending events could not be loaded.', error.message);
-    }
+  function showMessage(title, text = '') {
+    grid.innerHTML = '';
+    messageBox.innerHTML = `<h2>${escapeHtml(title)}</h2>`;
+    if (text) messageBox.innerHTML += `<p>${escapeHtml(text)}</p>`;
+    messageBox.hidden = false;
   }
 
-  /** Leaving the page makes any pending load stale. */
-  function cancel() { latest++; }
+  /** Called when the user leaves the page: an answer that is still on its way is ignored. */
+  function cancel() {
+    loadNumber++;
+  }
 
-  return {load, cancel};
+  return { load, cancel };
 }

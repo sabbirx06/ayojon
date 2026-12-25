@@ -13,9 +13,11 @@ import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.server.ResponseStatusException;
 
+/** F4 (Sabbir): the sponsor voucher. A user can see it, claim it and list what they claimed. */
 @RestController
 @RequestMapping("/api/vouchers")
 public class VoucherController {
+
     private static final String DEMO_CODE = "BKASHAYOJON20";
 
     private final VoucherRepository vouchers;
@@ -28,29 +30,20 @@ public class VoucherController {
 
     @GetMapping("/demo")
     public VoucherRepository.Offer demo(Principal principal) {
-        return vouchers.findOffer(DEMO_CODE, currentUserId(principal))
+        return vouchers.findOffer(DEMO_CODE, CurrentUser.findId(principal, users))
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "No demo voucher is available."));
     }
 
     @PostMapping("/demo/claim")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void claim(Principal principal) {
-        if (!vouchers.claim(DEMO_CODE, currentUserId(principal))) {
+        if (!vouchers.claim(DEMO_CODE, CurrentUser.findId(principal, users))) {
             throw new ResponseStatusException(HttpStatus.NOT_FOUND, "No demo voucher is available.");
         }
     }
 
     @GetMapping("/me")
     public List<Voucher> myVouchers(Principal principal) {
-        return vouchers.findClaimed(currentUserId(principal));
-    }
-
-    private int currentUserId(Principal principal) {
-        if (principal == null) {
-            throw new ResponseStatusException(HttpStatus.UNAUTHORIZED);
-        }
-        return users.findByEmail(principal.getName())
-                .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED, "Account no longer exists."))
-                .id();
+        return vouchers.findClaimed(CurrentUser.findId(principal, users));
     }
 }

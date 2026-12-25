@@ -22,11 +22,16 @@ with Spring MVC JSON controllers and browser-rendered HTML views.
 | Controller | `controller/CalendarController.java`, `controller/DisputeController.java` | Handle `GET /api/calendar/export` (file download) and `POST /api/disputes`, `GET /api/disputes/mine`. |
 | Controller | `controller/InsightsController.java` | Handle `/api/insights/recommendations`, `/api/insights/heatmap`, and `/api/insights/analytics` for the signed-in user. |
 | Controller | `controller/AdminController.java` | Handle `/api/admin` URLs for admin review of events, authenticated Verified trust badges, live event status/detail updates, users, and disputes. |
+| Controller | `controller/VoucherController.java` | Handle `/api/vouchers` for sponsor vouchers (F4). |
+| Controller | `controller/CurrentUser.java`, `controller/ApiErrors.java`, `controller/EventUpdateSupport.java` | Shared helpers: find the signed-in user's id, turn every error into the same `{"message": ...}` answer, and change an event that is already public (F17). |
 | View | `resources/static/index.html`, `styles.css`, `assets/js/auth.js`, `assets/js/profile.js`, `assets/js/notifications.js`, `assets/js/planner.js` | Display the interface, submit user actions, manage real-time SSE notifications, render the planner timeline & timestamp collision alerts, and display controller responses. |
 | View | `assets/js/calendar-export.js`, `assets/js/disputes.js` | The Planner's Export to Calendar menu, the event page's Add to calendar links, and the Report dialog. |
-| View | `assets/js/discover.js`, `assets/js/event-detail.js`, `assets/js/event-format.js` | Discover search and filters (F5), Verified trust badge display, Follow Event Updates, and the event detail page (F6). |
+| View | `assets/js/discover.js`, `assets/js/nearby.js`, `assets/js/event-format.js` | Discover search and filters (F5), nearby events (F1), and shared date and price text. |
+| View | `assets/js/event-detail.js`, `assets/js/event-check-in.js`, `assets/js/event-follow.js`, `assets/js/event-planner.js`, `assets/js/event-reviews.js`, `assets/js/event-updates.js`, `assets/js/event-verify.js`, `assets/js/vouchers.js` | The event page (F6), with one file for each feature on it: check-in, follow, planner button, reviews, change history, Verified badge and voucher. |
+| View | `assets/js/organizer.js`, `assets/js/admin.js` | The Organizer Hub (F16, F17) and the Admin Panel (F18). |
+| View | `app.js`, `assets/js/shared.js`, `assets/js/auth.js` | Page switching, small shared helpers, and the login and signup forms. |
 | View | `assets/js/event-card.js`, `assets/js/bookmarks.js`, `assets/js/saved-page.js`, `assets/js/trending.js`, `assets/js/saved.js` | The shared event card with its ♡ button, the Saved page and collection picker (F9), and Trending on the Events page (F8). |
-| View | `assets/js/insights.js`, `assets/js/heat-map.js`, `assets/js/insights-wiring.js` | Discover recommendations, Profile attendance heat map on a street map (F2, using the vendored Leaflet library), personal attendance analytics cards, and monthly trend chart (F20). |
+| View | `assets/js/insights.js`, `assets/js/insights-wiring.js`, `assets/js/recommendations.js`, `assets/js/attendance.js`, `assets/js/attendance-places.js`, `assets/js/heat-map.js`, `assets/js/analytics.js`, `assets/js/leaderboard.js` | Leaderboard (F3), Discover recommendations, Profile attendance heat map on a street map (F2, using the vendored Leaflet library), personal attendance analytics cards, and monthly trend chart (F20). |
 | Routing and security | Spring MVC annotations, `config/SecurityConfig.java` | Route requests, enforce CSRF, authenticate sessions, and handle login/logout. Authentication reads accounts through the same model repository. |
 
 ```mermaid
@@ -109,7 +114,7 @@ The detail page only lets its newest request change the screen. Navigating
 away, or opening a missing or invalid id, cancels the pending request, so a
 slow response can't replace a newer page or change another page's title.
 
-## Calendar export (F2) and dispute reports (F3)
+## Calendar export (F13) and dispute reports (F14)
 
 | URL (login required) | Returns |
 | --- | --- |
@@ -149,9 +154,7 @@ constraint to prevent duplicate check-ins, including concurrent requests. Postgr
 generates the attendance ID and timestamp; no table or column changes are needed.
 This foundation records self check-ins; it does not yet verify physical attendance.
 
-The Profile attendance panel lists published events and check-in history through
-`GET /api/attendance/events` and the attendance endpoints above. Duplicate check-in
-responses mark the event as checked in and reload history. Check-in timestamps
+The event page has the check-in button, and Profile shows the check-in history. Check-in timestamps
 from the database are UTC values without an offset; the panel converts them to
 `Asia/Dhaka` and labels them BDT. Organizer-entered event times are already local
 BDT values and are displayed without shifting them.
@@ -163,15 +166,6 @@ remain compatible.
 Keep `spring.jpa.hibernate.ddl-auto=none` and `spring.sql.init.mode=never` in
 your ignored local `application.properties` so startup cannot initialize or
 update the live schema. Do not commit datasource credentials.
-
-Run `./mvnw test` (Windows: `.\mvnw.cmd test`). `AuthControllerTests`,
-`AttendanceControllerTests`, `EventControllerTests`, `AdminControllerTests` and
-`CollectionControllerTests` use mocked repositories with real Spring MVC and security filters.
-Repository unit tests (including `EventRepositoryTests`, which checks the
-search SQL, its bound values and the visibility policy, and
-`CollectionRepositoryTests`, which checks the trending rules) mock JDBC; these tests
-create no database rows. The existing application context test uses the
-locally configured datasource.
 
 ## Collections, wishlists and trending (F9, F8)
 
@@ -193,13 +187,9 @@ Uses the existing `collection` and `collection_event` tables; no schema change.
 - Only published events can be saved (the same `PUBLISHED` allow-list as search). If a saved event is later cancelled or unpublished, it stays in the list as "No longer available" with only its title, so it can still be removed.
 - Changing someone else's collection, or opening their private one, answers 404, the same as a missing collection.
 - **Trending** ranks upcoming published events by how many *different* people saved them in the last 7 days, in any collection (wishlist or custom, private or public; only the total is shown, never who saved). Saving the same event in two collections counts once. Ties go to the event that starts first. Ended events are left out.
-- `CollectionRepository.findSavedEventIds(userId)` returns every event a user saved, newest first, for features built on bookmarks (e.g. F19 recommendations).
 
-The Events page keeps the three sample cards below Trending, because they open the demo sponsor voucher (`#event-detail?demo=1`). The event detail page's "+ Add to Plan" button is left for the weekend planner (F10).
+## Street map library and images
 
-Browser-side tests run with Node: `npm ci` once, then `npm test`. They load the
-view modules in a simulated page (happy-dom) with a fake `fetch`, so they need
-no server or database. `src/test/js/event-detail.test.js` checks that the
-event detail page ignores late responses after leaving the page or opening a
-missing or invalid id. `bookmarks.test.js` and `saved-trending.test.js` cover the ♡
-buttons, the Saved page, the collection picker and Trending.
+- Leaflet 1.9.4 (BSD-2-Clause) is stored unmodified in `static/assets/js/vendor/leaflet/`, taken from the npm package with integrity `sha512-nxS1ynzJOmOlHp+iL3FyWqK89GtNL8U8rvlMOsQdTTssxZwCXh8N2NB3GDQOL+YR3XnWyZAxwQixURb+FA74PA==`. It loads only when Profile has places to show.
+- Map images come from OpenStreetMap's public tile server. Keep the attribution visible. That server is for light use, so a busy deployment needs its own tile provider.
+- The browser asks OpenStreetMap for the area being viewed, so that service can infer roughly where the user's places are. Event names and account details are not sent.

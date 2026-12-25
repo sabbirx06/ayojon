@@ -8,11 +8,4 @@ import java.time.LocalDate;
  */
 public record EventFilter(String query, Integer categoryId, String city,
                           LocalDate from, LocalDate until, String price,
-                          Double lat, Double lng, Integer radiusKm) {
-
-    /** No location filter. Keeps older 6-argument calls working. */
-    public EventFilter(String query, Integer categoryId, String city,
-                       LocalDate from, LocalDate until, String price) {
-        this(query, categoryId, city, from, until, price, null, null, null);
-    }
-}
+                          Double lat, Double lng, Integer radiusKm) {}

@@ -4,7 +4,7 @@ import java.math.BigDecimal;
 import java.time.LocalDateTime;
 
 /**
- * One published event as it is written into a calendar file (F2, Nora). Times are Dhaka local
+ * One published event as it is written into a calendar file (F13, Nora). Times are Dhaka local
  * time, exactly as stored. revision counts the event's logged changes, so a calendar app that
  * imports the file again replaces the old copy with the updated schedule instead of adding a duplicate.
  */

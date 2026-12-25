@@ -9,20 +9,13 @@ import java.util.Optional;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
 
-/**
- * F2 (Nora): the events that go into a calendar file. Reads the existing event, event_category,
- * collection and collection_event tables; no schema change.
- *
- * - Only published events are exported (EventRepository.PUBLIC_STATUS), the same rule as search
- *   and the public detail page.
- * - "Your events" are the events the user saved in any of their collections (wishlist included),
- *   limited to ones that have not ended yet. Event times are Dhaka local time, so "now" is Dhaka time too.
- */
+/** F13 (Nora): finds the published events that go into a calendar file. */
 @Repository
 public class CalendarRepository {
-    /** A calendar file for a person is a list, not an archive. */
+
     static final int MAX_EVENTS = 500;
 
+    // revision = how often the event was changed. Calendar apps use it to replace an older copy.
     static final String SELECT = """
             SELECT e.event_id, e.title, e.description, c.category_name, e.venue_name, e.venue_address,
                    e.start_time, e.end_time, e.base_price, e.ticket_url, e.latitude, e.longitude,
@@ -39,36 +32,51 @@ public class CalendarRepository {
 
     /** One published event, past or upcoming. Empty if it is missing or not published. */
     public Optional<CalendarEvent> findPublished(int eventId) {
-        return jdbc.query(SELECT + " WHERE e.event_id = ? AND e.status = ?",
-                (row, index) -> toEvent(row), eventId, EventRepository.PUBLIC_STATUS).stream().findFirst();
+        String sql = SELECT + "WHERE e.event_id = ? AND e.status = ?";
+        return jdbc.query(sql, (row, rowNumber) -> toEvent(row), eventId, EventRepository.PUBLIC_STATUS)
+                .stream()
+                .findFirst();
     }
 
     /**
-     * Upcoming published events the user saved, soonest first. With collectionId, only events in that
-     * collection (the caller has already checked the user owns it). An event saved in two collections appears once.
+     * Upcoming events the user saved, soonest first. collectionId is null for all collections.
+     * An event saved in two collections appears only once, because EXISTS does not repeat rows.
      */
     public List<CalendarEvent> findUpcomingSaved(int userId, Integer collectionId) {
-        String collectionFilter = collectionId == null ? "" : " AND col.collection_id = ?";
         String sql = SELECT + """
-                WHERE e.status = ? AND e.end_time >= (now() AT TIME ZONE 'Asia/Dhaka')
-                  AND EXISTS (SELECT 1 FROM collection_event ce
-                              JOIN collection col ON col.collection_id = ce.collection_id
-                              WHERE ce.event_id = e.event_id AND col.user_id = ?""" + collectionFilter + """
-                )
+                WHERE e.status = ?
+                  AND e.end_time >= (now() AT TIME ZONE 'Asia/Dhaka')
+                  AND EXISTS (
+                      SELECT 1
+                      FROM collection_event ce
+                      JOIN collection col ON col.collection_id = ce.collection_id
+                      WHERE ce.event_id = e.event_id
+                        AND col.user_id = ?
+                        AND (?::int IS NULL OR col.collection_id = ?)
+                  )
                 ORDER BY e.start_time, e.event_id
-                LIMIT ?""";
-        return collectionId == null
-                ? jdbc.query(sql, (row, index) -> toEvent(row), EventRepository.PUBLIC_STATUS, userId, MAX_EVENTS)
-                : jdbc.query(sql, (row, index) -> toEvent(row), EventRepository.PUBLIC_STATUS, userId, collectionId, MAX_EVENTS);
+                LIMIT ?
+                """;
+        return jdbc.query(sql, (row, rowNumber) -> toEvent(row),
+                EventRepository.PUBLIC_STATUS, userId, collectionId, collectionId, MAX_EVENTS);
     }
 
     static CalendarEvent toEvent(ResultSet row) throws SQLException {
-        BigDecimal la = row.getBigDecimal("latitude"), lo = row.getBigDecimal("longitude");
-        return new CalendarEvent(row.getInt("event_id"), row.getString("title"), row.getString("description"),
-                row.getString("category_name"), row.getString("venue_name"), row.getString("venue_address"),
-                row.getObject("start_time", LocalDateTime.class), row.getObject("end_time", LocalDateTime.class),
-                row.getBigDecimal("base_price"), row.getString("ticket_url"),
-                la == null ? null : la.doubleValue(), lo == null ? null : lo.doubleValue(),
+        BigDecimal latitude = row.getBigDecimal("latitude");
+        BigDecimal longitude = row.getBigDecimal("longitude");
+        return new CalendarEvent(
+                row.getInt("event_id"),
+                row.getString("title"),
+                row.getString("description"),
+                row.getString("category_name"),
+                row.getString("venue_name"),
+                row.getString("venue_address"),
+                row.getObject("start_time", LocalDateTime.class),
+                row.getObject("end_time", LocalDateTime.class),
+                row.getBigDecimal("base_price"),
+                row.getString("ticket_url"),
+                latitude == null ? null : latitude.doubleValue(),
+                longitude == null ? null : longitude.doubleValue(),
                 row.getInt("revision"));
     }
 }
