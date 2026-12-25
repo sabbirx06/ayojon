@@ -211,3 +211,4 @@ src/test/
 /package-lock.json
 /audit/
 /docs/SPRINT*.md
+/docs/mvc-architecture.md
