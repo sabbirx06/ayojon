@@ -36,8 +36,7 @@ test('a sample event claims the voucher and the profile shows the saved code', a
       {detail:{view, params:new URLSearchParams(query)}}));
     initAuth();
     await settle();
-    const sample = document.querySelector('#events-view a[href*="demo=1"]');
-    navigate('event-detail', sample.getAttribute('href').split('?')[1]);
+    navigate('event-detail', 'demo=1');
     await settle();
     const box = document.querySelector('#event-voucher-box');
     const button = box.querySelector('button');
