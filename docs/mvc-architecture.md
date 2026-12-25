@@ -26,7 +26,7 @@ with Spring MVC JSON controllers and browser-rendered HTML views.
 | View | `assets/js/calendar-export.js`, `assets/js/disputes.js` | The Planner's Export to Calendar menu, the event page's Add to calendar links, and the Report dialog. |
 | View | `assets/js/discover.js`, `assets/js/event-detail.js`, `assets/js/event-format.js` | Discover search and filters (F5), Verified trust badge display, Follow Event Updates, and the event detail page (F6). |
 | View | `assets/js/event-card.js`, `assets/js/bookmarks.js`, `assets/js/saved-page.js`, `assets/js/trending.js`, `assets/js/saved.js` | The shared event card with its ♡ button, the Saved page and collection picker (F9), and Trending on the Events page (F8). |
-| View | `assets/js/insights.js`, `assets/js/insights-wiring.js` | Discover recommendations, Profile radial attendance heatmap, personal attendance analytics cards, and monthly trend chart (F20). |
+| View | `assets/js/insights.js`, `assets/js/heat-map.js`, `assets/js/insights-wiring.js` | Discover recommendations, Profile attendance heat map on a street map (F2, using the vendored Leaflet library), personal attendance analytics cards, and monthly trend chart (F20). |
 | Routing and security | Spring MVC annotations, `config/SecurityConfig.java` | Route requests, enforce CSRF, authenticate sessions, and handle login/logout. Authentication reads accounts through the same model repository. |
 
 ```mermaid

@@ -3,13 +3,23 @@ import assert from 'node:assert/strict';
 import {Window} from 'happy-dom';
 import {readFileSync} from 'node:fs';
 
-async function setup(request) {
+// Stands in for heat-map.js, so these tests need neither Leaflet nor map images.
+function fakeMap() {
+  const calls = {drawn:[], focused:[], removed:0};
+  const draw = (container, locations, options) => {
+    calls.drawn.push({container, locations, options});
+    return {focus:i=>calls.focused.push(i), remove:()=>calls.removed++};
+  };
+  return {calls, loadHeatMap:async()=>draw, draw};
+}
+
+async function setup(request, loadHeatMap = fakeMap().loadHeatMap) {
   const window = new Window({url:'http://localhost/'});
   globalThis.document = window.document;
   const {createInsights} = await import('../../main/resources/static/assets/js/insights.js');
   document.body.innerHTML = '<div id="map"></div><div id="picks"></div>';
   let user = {id:7};
-  const ui = createInsights({map:document.querySelector('#map'), picks:document.querySelector('#picks'), request, getUser:()=>user});
+  const ui = createInsights({map:document.querySelector('#map'), picks:document.querySelector('#picks'), request, loadHeatMap, getUser:()=>user});
   return {ui, window, logout:()=>{user=null;ui.sessionChanged();}, $:s=>document.querySelector(s)};
 }
 
@@ -68,92 +78,71 @@ test('empty/error states, radius changes, logout and late requests stay honest',
   await env.window.happyDOM.close();
 });
 
-test('radial map filters by distance and recentres without another request', async () => {
-  let calls=0;
-  const env = await setup(async()=>{calls++;return [
-    {eventId:1,title:'Near',area:'A',latitude:23.79,longitude:90.41,checkInCount:1},
-    {eventId:2,title:'Far',area:'B',latitude:24.2,longitude:90.41,checkInCount:1},
-    {eventId:3,title:'Unlocated',area:'C',latitude:null,longitude:null,checkInCount:1}
-  ];});
-  await env.ui.navigate('profile');
-  assert.equal(env.$('[data-locations]').children.length,1);
-  env.$('[data-radius]').value='100';
-  env.$('[data-radius]').dispatchEvent(new env.window.Event('change'));
-  assert.equal(env.$('[data-locations]').children.length,2);
-  env.$('[data-centre]').value='1';
-  env.$('[data-radius]').value='5';
-  env.$('[data-centre]').dispatchEvent(new env.window.Event('change'));
-  assert.match(env.$('[data-locations]').textContent,/Far/);
-  assert.doesNotMatch(env.$('[data-locations]').textContent,/Near/);
-  assert.equal(calls,1);
-  await env.window.happyDOM.close();
-});
-
-test('map controls keep units inside options and pair numbered locations with the chart', async () => {
-  const {$,ui,window} = await setup(async()=>[
-    {eventId:1,title:'First event',area:'Gulshan',latitude:23.79,longitude:90.41,checkInCount:1},
-    {eventId:2,title:'Second event',area:'Gulshan',latitude:23.79,longitude:90.41,checkInCount:1}
-  ]);
-  await ui.navigate('profile');
-  assert.deepEqual([...$('select[data-radius]').options].map(o=>o.textContent),['5 km','10 km','25 km','50 km','100 km']);
-  assert.equal($('[data-radius]').closest('label').querySelector('.field-label').textContent,'Radius');
-  assert.ok($('.attendance-map-layout > [data-chart]'));
-  assert.ok($('.attendance-map-layout [data-locations]'));
-  assert.equal($('[data-locations]').children.length,1);
-  assert.equal($('[data-locations] .map-location-number').textContent,'1');
-  assert.equal($('[data-locations]').querySelectorAll('a').length,2);
-  assert.ok($('radialGradient'));
-  assert.match($('[data-locations]').textContent,/2 check-ins/);
-  await window.happyDOM.close();
-});
-
-test('nearby location labels do not overlap even when their heat halos do', async () => {
-  const {$,ui,window} = await setup(async()=>[
-    {eventId:1,title:'First',area:'A',latitude:23.79,longitude:90.41,checkInCount:1},
-    {eventId:2,title:'Second',area:'B',latitude:23.7905,longitude:90.4105,checkInCount:1}
-  ]);
-  await ui.navigate('profile');
-  const markers=[...document.querySelectorAll('.radial-marker')].map(marker=>{
-    const transform=marker.parentNode.getAttribute('transform').match(/[-\d.]+/g).map(Number);
-    return {x:transform[0]+Number(marker.getAttribute('cx')),y:transform[1]+Number(marker.getAttribute('cy'))};
-  });
-  assert.equal(markers.length,2);
-  const svg=$('.radial-map').innerHTML;
-  assert.ok(svg.lastIndexOf('data-hotspot')<svg.indexOf('class="radial-marker"'),'all heat halos must be behind every numbered marker');
-  assert.ok(Math.hypot(markers[0].x-markers[1].x,markers[0].y-markers[1].y)>=24);
-  await window.happyDOM.close();
-});
-
-test('dense location clusters never fall back to overlapping numbered labels', async () => {
-  const {ui,window} = await setup(async()=>Array.from({length:100},(_,i)=>({
-    eventId:i+1,title:`Event ${i+1}`,area:'Dense neighbourhood',latitude:23.79+i*.00011,longitude:90.41,checkInCount:1
-  })));
-  await ui.navigate('profile');
-  const markers=[...document.querySelectorAll('.radial-marker')].map(marker=>{
-    const position=marker.parentNode.getAttribute('transform').match(/[-\d.]+/g).map(Number);
-    return {x:position[0]+Number(marker.getAttribute('cx')),y:position[1]+Number(marker.getAttribute('cy'))};
-  });
-  assert.ok(markers.length>0);
-  for(let i=0;i<markers.length;i++)for(let j=0;j<i;j++)
-    assert.ok(Math.hypot(markers[i].x-markers[j].x,markers[i].y-markers[j].y)>=24-1e-9,`Labels ${i+1} and ${j+1} overlap`);
-  assert.equal(document.querySelectorAll('.map-location').length,100);
-  if(markers.length<100)assert.match(document.querySelector('[data-map-status]').textContent,/labels hidden/);
-  await window.happyDOM.close();
-});
-
-test('profile shows real radial hotspots and a radius control, not fake attendance', async () => {
-  const {$,ui,window} = await setup(async () => [
+test('the map groups check-ins by place, skips unlocated events and escapes titles', async () => {
+  let calls = 0;
+  const {calls:mapCalls, loadHeatMap} = fakeMap();
+  const {$,ui,window} = await setup(async()=>{calls++;return [
     {eventId:1,title:'Music <night>',area:'Gulshan',latitude:23.79,longitude:90.41,checkInCount:1},
-    {eventId:2,title:'Art',area:'Gulshan',latitude:23.79,longitude:90.41,checkInCount:1}
-  ]);
+    {eventId:2,title:'Art',area:'Gulshan',latitude:23.79,longitude:90.41,checkInCount:1},
+    {eventId:3,title:'Unlocated',area:'C',latitude:null,longitude:null,checkInCount:1},
+    {eventId:4,title:'Far',area:'Uttara',latitude:23.87,longitude:90.39,checkInCount:1}
+  ];}, loadHeatMap);
   await ui.navigate('profile');
-  assert.equal($('svg').getAttribute('aria-label'), 'Attendance locations within 25 km');
-  assert.equal($('circle[data-hotspot]').getAttribute('data-count'), '2');
-  assert.equal($('select[data-radius]').value,'25');
+  assert.equal(calls,1);
+  assert.deepEqual(mapCalls.drawn[0].locations.map(place=>[place.area,place.count]),[['Gulshan',2],['Uttara',1]]);
+  assert.equal(mapCalls.drawn[0].container,$('[data-chart]'));
+  assert.equal($('[data-locations]').children.length,2);
+  assert.match($('[data-locations]').children[0].textContent,/2 check-ins/);
+  assert.equal($('[data-locations]').children[0].querySelectorAll('a').length,2);
+  assert.match($('#map').textContent,/3 attended events at 2 locations/);
   assert.match($('#map').textContent,/Music <night>/);
   assert.equal($('#map night'),null);
   assert.equal($('#map a').getAttribute('href'),'#event-detail?id=1');
+  $('[data-place="1"]').click();
+  assert.deepEqual(mapCalls.focused,[1]);
+  mapCalls.drawn[0].options.onTileError();
+  assert.match($('[data-map-status]').textContent,/images could not be loaded/);
+  await ui.navigate('events');
+  assert.equal(mapCalls.removed,1);
   await window.happyDOM.close();
+});
+
+test('places stay listed if the map library fails, and a map that loads after logout is not drawn', async () => {
+  const rows = [{eventId:1,title:'Private event',area:'Gulshan',latitude:23.79,longitude:90.41,checkInCount:1}];
+  let env = await setup(async()=>rows, async()=>{throw new Error('library internals');});
+  await env.ui.navigate('profile');
+  assert.match(env.$('[data-map-status]').textContent,/could not be loaded/);
+  assert.doesNotMatch(env.$('#map').textContent,/internals/);
+  assert.equal(env.$('[data-locations]').children.length,1);
+  await env.window.happyDOM.close();
+
+  let resolve;
+  const {calls, draw} = fakeMap();
+  env = await setup(async()=>rows, ()=>new Promise(r=>resolve=r));
+  const nav = env.ui.navigate('profile');
+  while (!resolve) await new Promise(r=>setImmediate(r));
+  env.logout();
+  resolve(draw);
+  await nav;
+  assert.equal(calls.drawn.length,0);
+  assert.equal(env.$('#map').textContent,'');
+  await env.window.happyDOM.close();
+});
+
+test('one check-in stays cool and repeat visits heat up', async () => {
+  const window = new Window({url:'http://localhost/'});
+  const saved = Object.fromEntries(['window','document'].map(key=>[key,globalThis[key]]));
+  Object.assign(globalThis,{window,document:window.document});
+  try {
+    const {heatStrength} = await import('../../main/resources/static/assets/js/heat-map.js');
+    assert.equal(heatStrength(1,1),.35);
+    assert.ok(heatStrength(2,2)<.6);
+    assert.equal(heatStrength(5,5),1);
+    assert.equal(heatStrength(20,20),1);
+  } finally {
+    Object.assign(globalThis,saved);
+    await window.happyDOM.close();
+  }
 });
 
 async function setupWithAnalytics(request) {
@@ -169,6 +158,7 @@ async function setupWithAnalytics(request) {
     trend:document.querySelector('#trend'),
     trendSubtitle:document.querySelector('#trend-sub'),
     request,
+    loadHeatMap:fakeMap().loadHeatMap,
     getUser:()=>user
   });
   return {ui, window, logout:()=>{user=null;ui.sessionChanged();}, $:s=>document.querySelector(s)};
@@ -213,7 +203,7 @@ test('personal analytics handles empty state, partial errors, and logout race sa
     throw new Error('database internal error');
   });
   await env.ui.navigate('profile');
-  assert.ok(env.$('#map svg'));
+  assert.equal(env.$('[data-locations]').children.length, 1);
   assert.match(env.$('#analytics').textContent, /could not be loaded/);
   assert.doesNotMatch(env.$('#analytics').textContent, /internal/);
   assert.match(env.$('#trend').textContent, /could not be loaded/);

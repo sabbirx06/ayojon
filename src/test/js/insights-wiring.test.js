@@ -44,7 +44,7 @@ test('insights wiring handles session restoration, routed views and account chan
     await new Promise(resolve=>setTimeout(resolve,220));
     assert.equal(requests.filter(path=>path==='/api/insights/recommendations').length,before+1);
     navigate('profile'); await flush();
-    assert.ok(document.querySelector('#attendance-heat-map svg'));
+    assert.ok(document.querySelector('#attendance-heat-map [data-locations]'));
     assert.match(document.querySelector('#attendance-analytics-container').textContent,/Music/);
     assert.ok(document.querySelector('#attendance-trend-chart svg.trend-chart'));
     assert.equal(document.querySelector('#recommended-events').textContent,'');

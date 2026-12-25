@@ -4,7 +4,7 @@ Branch: `feature/heatmap-recommendations` (started from `7245bdd`). No shared sc
 
 ## Features and ownership
 
-- **Profile → Attendance map:** uses only the signed-in account's real check-ins. Choose an attended event as the centre and a 5/10/25/50/100 km radius. Concentric rings show approximate geographic distance, north up; larger/brighter circles represent more check-ins at the same location. Event links and a text list are available alongside the SVG. This is personal history, **not live crowd density**, and does not request GPS permission.
+- **Profile → Attendance map:** uses only the signed-in account's real check-ins. Check-ins are grouped by place and drawn as radial colour gradients (blue, yellow, red) on a street map; overlapping glows add up. Zoom, drag, select a numbered spot, or choose a place in the list beside the map. The list still works if the map or its images cannot load. This is personal history, **not live crowd density**, and does not request GPS permission.
 - **Discover → Recommended for you:** derives category preferences from the current account's distinct saved collection events. One event saved in several collections counts once. Categories with more distinct saves rank higher; ties use event start time and ID. Returns at most 12 published, non-ended events; already-saved and already-attended events are excluded. Event times are compared in Asia/Dhaka, matching the existing event model.
 - Loading, empty, and unavailable states are explicit. Reopening the view reloads the data. Route/session changes invalidate pending responses and clear the personal content.
 - The pre-existing orphaned Nearby preview HTML and its extra closing section were removed because they placed recommendations outside the Discover routed view. The working Nearby feature and its controls are unchanged.
@@ -17,6 +17,12 @@ Both endpoints require a session; user identity comes from its principal, never 
 - `GET /api/insights/recommendations`: array of existing `EventSummary` objects.
 - Anonymous or deleted-account session: HTTP 401. Database failure: generic HTTP 503, without SQL/host details.
 - SQL remains in `InsightsRepository`, HTTP coordination in `InsightsController`, rendering in `insights.js`, and app lifecycle wiring in `insights-wiring.js`.
+
+### Street map library and images
+
+- Leaflet 1.9.4 (BSD-2-Clause) is stored unmodified in `static/assets/js/vendor/leaflet/`, taken from the npm package with integrity `sha512-nxS1ynzJOmOlHp+iL3FyWqK89GtNL8U8rvlMOsQdTTssxZwCXh8N2NB3GDQOL+YR3XnWyZAxwQixURb+FA74PA==`. It loads only when Profile has places to show.
+- Map images come from OpenStreetMap's public tile server. Keep the attribution visible. That server is for light use, so a busy deployment needs its own tile provider.
+- The browser asks OpenStreetMap for the area being viewed, so that service can infer roughly where the user's places are. Event names and account details are not sent.
 
 ### Existing dependency, not implemented here
 
@@ -44,7 +50,7 @@ Final integration was also exercised on a **real isolated PostgreSQL 17.12** ins
 
 ## Demo after integration
 
-1. Use an account with actual check-ins; open Profile, locate Attendance map, and change the radius/centre.
+1. Use an account with actual check-ins; open Profile, locate Attendance map, zoom or drag it, and choose a place in the list.
 2. Save two events in the same category through the team's collection feature; leave another published upcoming event in that category unsaved.
 3. Reopen Discover, show the personalized card and its category explanation, and follow its event-detail link.
 4. Show that a new account with no saves/check-ins gets honest empty states rather than someone else's data.

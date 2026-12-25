@@ -18,100 +18,60 @@ function renderRankedCard(label, items, emptyText) {
     <ol class="analytics-breakdown">${items.map(item => `<li><span class="analytics-name">${escapeHtml(item.name)}</span><span class="analytics-count">${Number(item.count || 0)}</span></li>`).join('')}</ol></article>`;
 }
 
+// Loaded on demand: only Profile needs the map library.
+const loadStreetMap = async () => (await import('./heat-map.js')).drawHeatMap;
+
 // Read-only personal insights. Requests are invalidated on every route/session change.
-export function createInsights({map, picks, analytics = null, trend = null, trendSubtitle = null, request = api, getUser, onCardsRendered = () => {}}) {
+export function createInsights({map, picks, analytics = null, trend = null, trendSubtitle = null, request = api, loadHeatMap = loadStreetMap, getUser, onCardsRendered = () => {}}) {
   let version = 0;
   let view = '';
+  let heatMap = null;
 
-  function renderMap(rows) {
-    const points = rows.filter(row => Number.isFinite(row.latitude) && Number.isFinite(row.longitude));
-    if (!points.length) {
+  async function renderMap(rows, isCurrent) {
+    const groups = new Map();
+    for (const row of rows) {
+      if (!Number.isFinite(row.latitude) || !Number.isFinite(row.longitude)) continue;
+      const key = `${row.latitude.toFixed(4)},${row.longitude.toFixed(4)}`;
+      const group = groups.get(key) || {...row, count:0, events:[]};
+      group.count += row.checkInCount;
+      group.events.push(row);
+      groups.set(key, group);
+    }
+    const locations = [...groups.values()];
+    if (!locations.length) {
       map.textContent = 'No attendance locations yet. Check in to an event to build your map.';
       return;
     }
-    map.innerHTML = `<div class="radial-controls">
-      <label><span class="field-label">Map centre</span><select data-centre>${points.map((row,i)=>`<option value="${i}">${escapeHtml(row.title)} · ${escapeHtml(row.area)}</option>`).join('')}</select></label>
-      <label><span class="field-label">Radius</span><select data-radius>${[5,10,25,50,100].map(radius=>`<option value="${radius}">${radius} km</option>`).join('')}</select></label>
-      </div>
-      <div class="attendance-map-layout"><div data-chart></div><div class="attendance-map-details">
-        <h3>Places you've attended</h3><p data-map-status class="muted small" role="status"></p><ol data-locations></ol>
-        <p class="map-legend"><span aria-hidden="true"></span>Brighter areas mean more check-ins.</p>
-        <p class="muted small">Your check-ins only, not live crowd density. North is up; distances are approximate. Choose a smaller radius to see nearby locations more clearly.</p>
+    const total = locations.reduce((sum, place) => sum + place.events.length, 0);
+    map.innerHTML = `<div class="attendance-map-layout">
+      <div data-chart class="heat-map" role="region" aria-label="Street map of places you've attended" aria-live="off"></div>
+      <div class="attendance-map-details">
+        <h3>Places you've attended</h3>
+        <p class="muted small">${total} attended event${total===1?'':'s'} at ${locations.length} location${locations.length===1?'':'s'}. Choose a place to find it on the map.</p>
+        <p data-map-status class="muted small" role="status"></p>
+        <ol data-locations>${locations.map((place,i)=>`<li class="map-location"><span class="map-location-number">${i+1}</span><div>
+          <button type="button" data-place="${i}">${escapeHtml(place.area)}</button><p class="muted small">${place.count} check-in${place.count===1?'':'s'}</p>
+          <ul>${place.events.map(event=>`<li><a href="#event-detail?id=${Number(event.eventId)}">${escapeHtml(event.title)}</a></li>`).join('')}</ul></div></li>`).join('')}</ol>
+        <p class="map-legend">Fewer <span aria-hidden="true"></span> More check-ins</p>
+        <p class="muted small">Your check-ins only, not live crowd density.</p>
       </div></div>`;
-    const draw = () => {
-      const centre = points[Number(map.querySelector('[data-centre]').value)];
-      const radius = Number(map.querySelector('[data-radius]').value);
-      const located = points.map(row => {
-        const dx = ((row.longitude - centre.longitude + 540) % 360 - 180) * 111.32 * Math.cos(centre.latitude*Math.PI/180);
-        const dy = (row.latitude - centre.latitude) * 111.32;
-        return {...row, dx, dy, distance:Math.hypot(dx,dy)};
-      }).filter(row=>row.distance<=radius);
-      const groups = new Map();
-      for (const row of located) {
-        const key = `${row.latitude.toFixed(4)},${row.longitude.toFixed(4)}`;
-        const group = groups.get(key) || {...row, count:0, events:[]};
-        group.count += row.checkInCount;
-        group.events.push(row);
-        groups.set(key,group);
-      }
-      const locations = [...groups.values()];
-      const markers = [];
-      const plotted = locations.map(row => {
-        const x = 210 + row.dx/radius*180, y = 210 - row.dy/radius*180;
-        let marker = null;
-        const available = candidate => markers.every(other=>Math.hypot(other.x-candidate.x,other.y-candidate.y)>=24);
-        // Keep the heat at its actual coordinates, but separate nearby numbered labels.
-        search: for (let ring=0; ring<12; ring++) {
-          for (let step=0; step<8; step++) {
-            const angle = step*Math.PI/4;
-            const candidate = {
-              x:Math.max(16,Math.min(404,x+ring*28*Math.cos(angle))),
-              y:Math.max(16,Math.min(404,y+ring*28*Math.sin(angle)))
-            };
-            if (available(candidate)) {
-              marker=candidate; break search;
-            }
-          }
-        }
-        if (!marker) {
-          let nearest = Infinity;
-          for (let gx=16;gx<=404;gx+=24) for (let gy=16;gy<=404;gy+=24) {
-            const distance = Math.hypot(gx-x,gy-y);
-            if (distance<nearest && available({x:gx,y:gy})) {
-              marker={x:gx,y:gy}; nearest=distance;
-            }
-          }
-        }
-        // An exhausted chart must not silently place another label on an occupied point.
-        // Keep its heat and full list entry; explain omitted labels in the status below.
-        if (!marker) return {...row,x,y,labelX:null,labelY:null};
-        markers.push(marker);
-        return {...row,x,y,labelX:marker.x-x,labelY:marker.y-y};
+    const status = map.querySelector('[data-map-status]');
+    const chart = map.querySelector('[data-chart]');
+    try {
+      const draw = await loadHeatMap();
+      if (!isCurrent()) return;
+      heatMap = draw(chart, locations, {
+        onTileError:() => { status.textContent = 'Some street map images could not be loaded. Your places are still listed here.'; }
       });
-      const max = Math.max(...locations.map(row=>row.count),1);
-      map.querySelector('[data-chart]').innerHTML = `<svg class="radial-map" viewBox="0 0 420 420" role="img" aria-label="Attendance locations within ${radius} km">
-        <defs><radialGradient id="attendance-glow"><stop offset="0%" stop-color="var(--gold)" stop-opacity="0.9"/><stop offset="100%" stop-color="var(--gold)" stop-opacity="0"/></radialGradient></defs>
-        <circle cx="210" cy="210" r="180" class="radial-ring"/><circle cx="210" cy="210" r="90" class="radial-ring"/>
-        <path d="M30 210H390 M210 30V390" class="radial-ring"/>
-        <text x="210" y="18" text-anchor="middle">N</text><text x="405" y="214" text-anchor="middle">E</text>
-        <text x="210" y="410" text-anchor="middle">S</text><text x="14" y="214" text-anchor="middle">W</text>
-        <text x="217" y="48">${radius} km</text><text x="217" y="132">${radius/2} km</text>
-        ${plotted.map((row,i)=>`<circle data-hotspot data-count="${row.count}" tabindex="0" cx="${row.x}" cy="${row.y}" r="${22+16*row.count/max}" fill="url(#attendance-glow)"><title>Location ${i+1}, ${escapeHtml(row.area)}: ${row.count} check-in${row.count===1?'':'s'}</title></circle>`).join('')}
-        ${plotted.map((row,i)=>row.labelX===null?'':`<g transform="translate(${row.x} ${row.y})">
-          <path d="M0 0L${row.labelX} ${row.labelY}" class="radial-leader"/>
-          <circle cx="${row.labelX}" cy="${row.labelY}" r="10" class="radial-marker"/><text x="${row.labelX}" y="${row.labelY}" class="radial-marker-label" text-anchor="middle" dominant-baseline="central">${i+1}</text></g>`).join('')}
-      </svg>`;
-      const hiddenLabels = plotted.filter(row=>row.labelX===null).length;
-      map.querySelector('[data-map-status]').textContent = `${located.length} attended event${located.length===1?'':'s'} at ${locations.length} location${locations.length===1?'':'s'} within ${radius} km.${hiddenLabels?` ${hiddenLabels} labels hidden to avoid crowding; all locations are listed below.`:''}`;
-      map.querySelector('[data-locations]').innerHTML = locations.map((row,i)=>`<li class="map-location"><span class="map-location-number">${i+1}</span><div>
-        <strong>${escapeHtml(row.area)}</strong><p class="muted small">${row.count} check-in${row.count===1?'':'s'} · ${row.distance.toFixed(1)} km from centre</p>
-        <ul>${row.events.map(event=>`<li><a href="#event-detail?id=${Number(event.eventId)}">${escapeHtml(event.title)}</a></li>`).join('')}</ul></div></li>`).join('');
-    };
-    map.querySelector('[data-radius]').value = '25';
-    map.querySelector('[data-centre]').value = '0';
-    map.querySelector('[data-centre]').addEventListener('change',draw);
-    map.querySelector('[data-radius]').addEventListener('change',draw);
-    draw();
+      map.querySelector('[data-locations]').addEventListener('click', event => {
+        const button = event.target.closest('[data-place]');
+        if (button) heatMap?.focus(Number(button.dataset.place));
+      });
+    } catch {
+      if (!isCurrent()) return;
+      chart.hidden = true;
+      status.textContent = 'The street map could not be loaded. Your places are still listed here.';
+    }
   }
 
   function resetAnalytics() {
@@ -231,6 +191,8 @@ export function createInsights({map, picks, analytics = null, trend = null, tren
   async function navigate(next) {
     view = next;
     const token = ++version;
+    heatMap?.remove();
+    heatMap = null;
     map.replaceChildren(); picks.replaceChildren();
     resetAnalytics();
     const user = getUser();
@@ -261,8 +223,6 @@ export function createInsights({map, picks, analytics = null, trend = null, tren
       wantsAnalytics ? request('/api/insights/analytics') : Promise.resolve(null)
     ]);
     if (token !== version || getUser() !== user) return;
-    if (mapResult.status === 'fulfilled') renderMap(mapResult.value);
-    else map.textContent = 'Attendance map could not be loaded. Reopen Profile to retry.';
     if (wantsAnalytics) {
       if (analyticsResult.status === 'fulfilled') {
         renderAnalytics(analyticsResult.value);
@@ -271,6 +231,8 @@ export function createInsights({map, picks, analytics = null, trend = null, tren
         renderAnalyticsError();
       }
     }
+    if (mapResult.status === 'fulfilled') await renderMap(mapResult.value, () => token === version && getUser() === user);
+    else map.textContent = 'Attendance map could not be loaded. Reopen Profile to retry.';
   }
   return {navigate, sessionChanged:()=>navigate(view), bookmarksChanged:()=>view==='discover' ? navigate(view) : undefined};
 }
