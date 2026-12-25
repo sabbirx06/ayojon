@@ -300,7 +300,12 @@ public class EventRepository {
         if (updatedRows == 0) {
             throw new EventNotEditableException(eventId);
         }
-        logChange(eventId, organizerId, "Updated event details after revision request");
+        logChange(eventId, organizerId, "Updated event details before approval");
+    }
+
+    /** Deletes an event only while it is still a draft. Returns false if an admin reviewed it a moment ago. */
+    public boolean deleteDraft(int eventId) {
+        return jdbc.update("DELETE FROM event WHERE event_id = ? AND status = 'DRAFT'", eventId) > 0;
     }
 
     private int findOrCreateCategory(String categoryName) {

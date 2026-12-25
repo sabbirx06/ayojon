@@ -17,6 +17,7 @@ import java.util.List;
 import java.util.Map;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -221,6 +222,17 @@ public class EventController {
         return Map.of("message", "Event updated and resubmitted for review.");
     }
 
+    /** Deletes an event that is not approved yet. A published event can only be cancelled (F17). */
+    @DeleteMapping("/{id:\\d+}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void delete(@PathVariable int id, Principal principal) {
+        findOwnEvent(id, CurrentUser.findId(principal, users));
+        if (!events.deleteDraft(id)) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "This event was already reviewed and can no longer be deleted.");
+        }
+    }
+
     // ==================== F17 change or cancel a published event ====================
 
     @PutMapping("/{id}/details")
@@ -248,7 +260,7 @@ public class EventController {
         Event event = events.findById(eventId)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
         if (event.organizerId() != organizerId) {
-            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only edit your own events.");
+            throw new ResponseStatusException(HttpStatus.FORBIDDEN, "You can only change your own events.");
         }
         return event;
     }

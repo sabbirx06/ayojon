@@ -1,5 +1,5 @@
 /* F16 and F17 (Nora): the Organizer Hub.
-     F16: submit a new event, or fix a draft and send it again
+     F16: submit a new event, or edit or delete it before it is approved
      F17: change the time, venue or status of a published event, or cancel it
    The list also shows the review status of each event (F18, Nawshin). */
 import { $, escapeHtml, toast, api } from './shared.js';
@@ -67,6 +67,10 @@ function showListings(box, events) {
     const event = events.find((item) => item.eventId === Number(button.dataset.editId));
     button.addEventListener('click', () => startEdit(event));
   }
+  for (const button of box.querySelectorAll('[data-delete-id]')) {
+    const event = events.find((item) => item.eventId === Number(button.dataset.deleteId));
+    button.addEventListener('click', () => deleteDraft(event, button));
+  }
 }
 
 /** Decides which badge, admin feedback and edit button an event gets. */
@@ -86,7 +90,7 @@ export function describeStatus(event) {
   }
   // Must come before the revision check: the admin's old note is still there after a resubmit.
   if (event.status === 'DRAFT' && event.latestDecision === 'RESUBMITTED') {
-    return { style: 'resubmitted', text: '⟳ Resubmitted · Pending Review' };
+    return { style: 'resubmitted', text: '⟳ Resubmitted · Pending Review', editText: 'Edit ↗' };
   }
   if (event.status === 'DRAFT' && note.startsWith('[REVISION]')) {
     return {
@@ -97,7 +101,7 @@ export function describeStatus(event) {
       editText: 'Edit & Resubmit ↗',
     };
   }
-  return { style: 'pending', text: '⏳ Pending Review' };
+  return { style: 'pending', text: '⏳ Pending Review', editText: 'Edit ↗' };
 }
 
 function eventCard(event) {
@@ -116,11 +120,17 @@ function eventCard(event) {
       </div>`;
   }
 
+  let deleteButton = '';
+  if (event.status === 'DRAFT') {
+    deleteButton = `<button type="button" class="btn btn-sm btn-danger-outline" data-delete-id="${event.eventId}">Delete</button>`;
+  }
+
   let editButton = '';
   if (status.editText) {
     editButton = `
       <div class="listing-card-actions">
         <button type="button" class="btn btn-sm btn-outline" data-edit-id="${event.eventId}">${status.editText}</button>
+        ${deleteButton}
       </div>`;
   }
 
@@ -155,6 +165,21 @@ function startText(startTime) {
     hour: 'numeric',
     minute: '2-digit',
   });
+}
+
+/** Deletes an event that is not approved yet, after asking. */
+async function deleteDraft(event, button) {
+  if (!confirm(`Delete "${event.title}"? This cannot be undone.`)) return;
+
+  button.disabled = true;
+  try {
+    await api(`/api/events/${event.eventId}`, { method: 'DELETE' });
+    if (editedEvent?.eventId === event.eventId) cancelEdit();
+    toast('Event deleted.');
+  } catch (error) {
+    toast(error.message || 'Could not delete the event.');
+  }
+  await loadOrganizerListings();
 }
 
 // ==================== Edit mode ====================

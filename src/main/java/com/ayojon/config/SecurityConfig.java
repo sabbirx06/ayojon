@@ -55,6 +55,7 @@ public class SecurityConfig {
                         // 3. Only organizers
                         .requestMatchers(HttpMethod.POST, "/api/events").hasRole("ORGANIZER")
                         .requestMatchers(HttpMethod.PUT, "/api/events/**").hasRole("ORGANIZER")
+                        .requestMatchers(HttpMethod.DELETE, "/api/events/{id}").hasRole("ORGANIZER")
                         .requestMatchers("/api/events/mine").hasRole("ORGANIZER")
 
                         // 4. Everything else needs a login
