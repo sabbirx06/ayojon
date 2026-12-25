@@ -16,6 +16,12 @@ test('insights wiring handles session restoration, routed views and account chan
     const data=path==='/api/auth/me' ? {authenticated:!!account,user:account}
       : path==='/api/insights/recommendations' ? [{id:account.id,title:`Pick ${account.id}`,category:'Music',startTime:'2099-01-01T18:00:00'}]
       : path==='/api/insights/heatmap' ? [{eventId:1,title:'My check-in',area:'Dhaka',latitude:23.79,longitude:90.41,checkInCount:1}]
+      : path==='/api/insights/analytics' ? {
+          totalAttended: account.id === 1 ? 2 : 5,
+          topCategories: [{name: account.id === 1 ? 'Music' : 'Theatre', count: account.id === 1 ? 2 : 5}],
+          topAreas: [{name: 'Dhaka', count: account.id === 1 ? 2 : 5}],
+          monthlyTrends: [{month: account.id === 1 ? '2026-11' : '2026-12', count: account.id === 1 ? 2 : 5}]
+        }
       : null;
     assert.notEqual(data,null,`Unexpected request ${path}`);
     return new Response(JSON.stringify(data),{status:200,headers:{'Content-Type':'application/json'}});
@@ -39,18 +45,25 @@ test('insights wiring handles session restoration, routed views and account chan
     assert.equal(requests.filter(path=>path==='/api/insights/recommendations').length,before+1);
     navigate('profile'); await flush();
     assert.ok(document.querySelector('#attendance-heat-map svg'));
+    assert.match(document.querySelector('#attendance-analytics-container').textContent,/Music/);
+    assert.ok(document.querySelector('#attendance-trend-chart svg.trend-chart'));
     assert.equal(document.querySelector('#recommended-events').textContent,'');
     navigate('events'); await flush();
     assert.equal(document.querySelector('#attendance-heat-map').textContent,'');
+    assert.equal(document.querySelector('#attendance-trend-chart svg'),null);
     navigate('discover'); await flush();
     account={id:2,name:'Two',email:'two@example.invalid',role:'USER'};
     await restore();
     assert.match(document.querySelector('#recommended-events').textContent,/Pick 2/);
     assert.doesNotMatch(document.querySelector('#recommended-events').textContent,/Pick 1/);
+    navigate('profile'); await flush();
+    assert.match(document.querySelector('#attendance-analytics-container').textContent,/Theatre/);
+    assert.doesNotMatch(document.querySelector('#attendance-analytics-container').textContent,/Music/);
     account=null;
     await restore();
     assert.equal(document.querySelector('#recommended-events').textContent,'');
     assert.equal(document.querySelector('#attendance-heat-map').textContent,'');
+    assert.equal(document.querySelector('#attendance-trend-chart svg'),null);
   } finally {
     Object.assign(globalThis,saved);
     await browser.happyDOM.close();

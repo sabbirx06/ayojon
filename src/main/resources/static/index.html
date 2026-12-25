@@ -106,7 +106,7 @@
               <article class="card">
                 <span class="eyebrow">03</span>
                 <h3>Make your plans.</h3>
-                <p>Saved events, itineraries and check-in are coming soon.</p>
+                <p>Save events, build your itinerary, and check in to earn points.</p>
               </article>
             </div>
             <a class="btn btn-primary" href="#signup">Get started ↗</a>
@@ -122,8 +122,8 @@
             </div>
             <div class="card">
               <h3>Hosting on Ayojon</h3>
-              <p>Choose “Organize events” when you sign up. Your account includes access to the Organizer workspace preview.</p>
-              <p>Event submissions and approval tracking are coming soon.</p>
+              <p>Choose “Organize events” when you sign up to submit events and manage your listings in the Organizer Hub.</p>
+              <p>Track approval status, edit drafts, and publish live updates for attendees.</p>
               <a class="text-link" href="#landing?section=how-it-works">How Ayojon works ↗</a>
             </div>
           </div>
@@ -182,13 +182,6 @@
                   <option value="paid">Paid</option>
                 </select>
               </label>
-              <!-- <label class="radius-field">
-                <span class="field-label">NEARBY</span>
-                <span class="radius-control">
-                  <input type="range" min="0" max="2" value="1" step="1" disabled aria-label="Proximity radius, coming soon">
-                  <o>10 km</o>
-                </span>
-              </label> -->
             </div>
           </fieldset>
         </form>
@@ -256,7 +249,7 @@
               <div class="event-image">
                 <img src="https://images.unsplash.com/photo-1516280440614-37939bbacd81?auto=format&fit=crop&w=700&q=80" alt="Microphone on a stage" width="700" height="438" loading="lazy">
                 <span class="date-chip">NOV 12 · 6 PM</span>
-                <button class="bookmark-button" type="button" disabled aria-label="Bookmark A rooftop music gathering, coming soon">♡</button>
+                <button class="bookmark-button" type="button" disabled aria-label="Bookmark A rooftop music gathering (sample preview)">♡</button>
               </div>
               <div class="event-card-body">
                 <span class="event-category">Music</span>
@@ -270,7 +263,7 @@
               <div class="event-image">
                 <img src="https://images.unsplash.com/photo-1455390582262-044cdead277a?auto=format&fit=crop&w=700&q=80" alt="Creative workshop desk" width="700" height="438" loading="lazy">
                 <span class="date-chip">NOV 14 · 3 PM</span>
-                <button class="bookmark-button" type="button" disabled aria-label="Bookmark An afternoon of clay & creativity, coming soon">♡</button>
+                <button class="bookmark-button" type="button" disabled aria-label="Bookmark An afternoon of clay & creativity (sample preview)">♡</button>
               </div>
               <div class="event-card-body">
                 <span class="event-category">Arts</span>
@@ -284,7 +277,7 @@
               <div class="event-image">
                 <img src="https://images.unsplash.com/photo-1472396961693-142e6e269027?auto=format&fit=crop&w=700&q=80" alt="Mountain landscape" width="700" height="438" loading="lazy">
                 <span class="date-chip">NOV 15 · 7 AM</span>
-                <button class="bookmark-button" type="button" disabled aria-label="Bookmark A little escape into the green, coming soon">♡</button>
+                <button class="bookmark-button" type="button" disabled aria-label="Bookmark A little escape into the green (sample preview)">♡</button>
               </div>
               <div class="event-card-body">
                 <span class="event-category">Outdoors</span>
@@ -347,7 +340,7 @@
               <div class="card">
                 <div id="event-price" class="detail-price">Entry price</div>
                 <a id="event-ticket-link" class="btn full-width btn-primary" target="_blank" rel="noopener" hidden>Official tickets ↗</a>
-                <p id="event-ticket-note" class="muted small">Ticket redirects are coming soon. No checkout is available here.</p>
+                <p id="event-ticket-note" class="muted small">Tickets are sold on the organizer’s official page. No checkout is available here.</p>
                 <button id="event-check-in" class="btn btn-outline full-width" type="button" disabled>✔ Check In to Event</button>
                 <p id="event-check-in-feedback" class="muted small" role="status" aria-live="polite"></p>
                 <p id="event-attendance-count" class="muted small"></p>
@@ -609,12 +602,12 @@
           <a href="#login" id="profile-login" class="btn btn-outline">Log in ↗</a>
         </div>
         <div id="profile-attendance"></div>
-        <!-- Sabbir: Sprint 1 check-in and history above; analytics remain a static slot. -->
-        <div class="stats-grid" id="attendance-analytics-container">
+        <!-- Sabbir: Sprint 1 check-in and history above; Sprint 4 personal attendance analytics (F20). -->
+        <div class="stats-grid" id="attendance-analytics-container" aria-live="polite">
           <article class="card stat-card">
             <span class="field-label">TOTAL EVENTS ATTENDED</span>
             <strong>—</strong>
-            <p>Attendance stats coming soon.</p>
+            <p>Log in to see your attendance stats.</p>
           </article>
           <article class="card stat-card">
             <span class="field-label">TOP CATEGORIES</span>
@@ -645,7 +638,7 @@
         <section class="card content-section" aria-labelledby="trend-title">
           <div class="section-heading">
             <h2 id="trend-title">Monthly attendance</h2>
-            <span class="muted small">Trend chart coming soon</span>
+            <span id="attendance-trend-subtitle" class="muted small">Check-ins per month</span>
           </div>
           <div id="attendance-trend-chart" class="chart-placeholder" role="img" aria-label="Monthly attendance chart placeholder, no data">
             <span>Good memories take a little time.</span>
@@ -897,7 +890,7 @@
       <!-- Reusable example markup only; templates do not display fictional listings. -->
       <template id="event-card-template">
         <article class="event-card">
-          <div class="event-image"><img data-field="image" alt=""><span class="date-chip" data-field="date">Date</span><button class="bookmark-button" type="button" disabled aria-label="Bookmark, coming soon">♡</button></div>
+          <div class="event-image"><img data-field="image" alt=""><span class="date-chip" data-field="date">Date</span><button class="bookmark-button" type="button" disabled aria-label="Bookmark event">♡</button></div>
           <div class="event-card-body">
             <h3><a class="card-link" data-field="link"><span data-field="title">Event title</span></a></h3>
             <p class="event-location" data-field="venue">Venue · City</p>

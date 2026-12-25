@@ -1,6 +1,7 @@
 package com.ayojon.controller;
 
 import com.ayojon.config.SecurityConfig;
+import com.ayojon.model.AttendanceAnalytics;
 import com.ayojon.model.HeatmapPoint;
 import com.ayojon.model.InsightsRepository;
 import com.ayojon.model.User;
@@ -75,7 +76,7 @@ class InsightsControllerTests {
     void staleAccountCannotReadEitherInsight() throws Exception {
         var session = authenticatedSession();
         when(users.findByEmail("user@example.com")).thenReturn(Optional.empty());
-        for (String route : List.of("heatmap", "recommendations")) {
+        for (String route : List.of("heatmap", "recommendations", "analytics")) {
             mvc.perform(get("/api/insights/" + route).session(session))
                     .andExpect(status().isUnauthorized());
         }
@@ -84,7 +85,7 @@ class InsightsControllerTests {
 
     @Test
     void anonymousRequestsAreUnauthorizedWithoutRepositoryAccess() throws Exception {
-        for (String route : List.of("heatmap", "recommendations")) {
+        for (String route : List.of("heatmap", "recommendations", "analytics")) {
             mvc.perform(get("/api/insights/" + route)).andExpect(status().isUnauthorized());
         }
         verifyNoInteractions(users, insights);
@@ -94,7 +95,9 @@ class InsightsControllerTests {
     void missingPrincipalIsUnauthorizedEvenWithoutSecurityFilter() {
         var controller = new InsightsController(insights, users);
         for (var action : List.<org.junit.jupiter.api.function.Executable>of(
-                () -> controller.heatmap(null), () -> controller.recommendations(null))) {
+                () -> controller.heatmap(null),
+                () -> controller.recommendations(null),
+                () -> controller.analytics(null))) {
             var error = org.junit.jupiter.api.Assertions.assertThrows(
                     org.springframework.web.server.ResponseStatusException.class, action);
             org.junit.jupiter.api.Assertions.assertEquals(401, error.getStatusCode().value());
@@ -136,6 +139,38 @@ class InsightsControllerTests {
             mvc.perform(get("/api/insights/" + route).session(authenticatedSession()))
                     .andExpect(status().isOk()).andExpect(content().json("[]"));
         }
+        when(insights.analyticsForUser(7)).thenReturn(new AttendanceAnalytics(0L, List.of(), List.of(), List.of()));
+        mvc.perform(get("/api/insights/analytics").session(authenticatedSession()))
+                .andExpect(status().isOk())
+                .andExpect(content().json("{\"totalAttended\":0,\"topCategories\":[],\"topAreas\":[],\"monthlyTrends\":[]}"));
+    }
+
+    @Test
+    void analyticsUsesSessionIdentityAndSerializesPersonalBreakdown() throws Exception {
+        when(insights.analyticsForUser(7)).thenReturn(new AttendanceAnalytics(
+                4L,
+                List.of(new AttendanceAnalytics.NamedCount("Music", 3L)),
+                List.of(new AttendanceAnalytics.NamedCount("Gulshan", 2L)),
+                List.of(new AttendanceAnalytics.MonthlyCount("2026-11", 4L))));
+        mvc.perform(get("/api/insights/analytics?userId=99").session(authenticatedSession()))
+                .andExpect(status().isOk())
+                .andExpect(content().json("""
+                        {"totalAttended":4,
+                         "topCategories":[{"name":"Music","count":3}],
+                         "topAreas":[{"name":"Gulshan","count":2}],
+                         "monthlyTrends":[{"month":"2026-11","count":4}]}
+                        """));
+        verify(insights).analyticsForUser(7);
+        verifyNoMoreInteractions(insights);
+    }
+
+    @Test
+    void analyticsDatabaseFailureReturnsGeneric503() throws Exception {
+        when(insights.analyticsForUser(7)).thenThrow(
+                new org.springframework.dao.DataAccessResourceFailureException("secret postgres host"));
+        mvc.perform(get("/api/insights/analytics").session(authenticatedSession()))
+                .andExpect(status().isServiceUnavailable())
+                .andExpect(content().json("{\"message\":\"Insights are temporarily unavailable.\"}"));
     }
 
     private MockHttpSession authenticatedSession() {

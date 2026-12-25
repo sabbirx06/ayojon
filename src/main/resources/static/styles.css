@@ -956,3 +956,18 @@ form label.checkbox-label, .picker-list .checkbox-label { display: flex; flex-di
 .verify-prompt { padding: 12px; border: 1px solid var(--line); border-radius: 12px; background: var(--bg); }
 .verify-prompt p { margin: 0 0 10px; font-size: 13px; font-weight: 600; }
 .verify-prompt-actions { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
+
+/* --- SABBIR SPRINT 4: personal attendance analytics (F20) --- */
+.analytics-breakdown { list-style: none; margin: 14px 0 0; padding: 0; display: grid; gap: 6px; font-size: 12px; }
+.analytics-breakdown li { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding-top: 6px; border-top: 1px solid var(--line); }
+.analytics-name { color: var(--text); overflow-wrap: anywhere; }
+.analytics-count { color: var(--gold); font-variant-numeric: tabular-nums; flex-shrink: 0; }
+.trend-chart-wrap { display: grid; gap: 12px; }
+.trend-chart-scroll { overflow-x: auto; }
+.trend-chart { display: block; width: 100%; height: auto; }
+.trend-grid-line { stroke: var(--line); stroke-width: 1; }
+.trend-bar { fill: var(--gold); opacity: .88; transition: opacity .15s; }
+.trend-bar:hover, .trend-bar:focus { opacity: 1; outline: none; }
+.trend-value { fill: var(--gold); font-size: 11px; font-weight: 600; }
+.trend-axis-label { fill: var(--muted); font-size: 11px; }
+.trend-summary { margin: 0; }

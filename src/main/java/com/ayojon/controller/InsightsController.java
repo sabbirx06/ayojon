@@ -1,5 +1,6 @@
 package com.ayojon.controller;
 
+import com.ayojon.model.AttendanceAnalytics;
 import com.ayojon.model.EventSummary;
 import com.ayojon.model.HeatmapPoint;
 import com.ayojon.model.InsightsRepository;
@@ -34,6 +35,11 @@ public class InsightsController {
     @GetMapping("/heatmap")
     public List<HeatmapPoint> heatmap(Principal principal) {
         return insights.heatmapForUser(currentUserId(principal));
+    }
+
+    @GetMapping("/analytics")
+    public AttendanceAnalytics analytics(Principal principal) {
+        return insights.analyticsForUser(currentUserId(principal));
     }
 
     public record Unavailable(String message) {}

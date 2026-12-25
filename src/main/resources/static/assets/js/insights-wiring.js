@@ -3,7 +3,9 @@ import {currentUser} from './auth.js';
 import {createInsights} from './insights.js';
 
 const insights = createInsights({
-  map:$('#attendance-heat-map'), picks:$('#recommended-events'), getUser:()=>currentUser,
+  map:$('#attendance-heat-map'), picks:$('#recommended-events'),
+  analytics:$('#attendance-analytics-container'), trend:$('#attendance-trend-chart'),
+  trendSubtitle:$('#attendance-trend-subtitle'), getUser:()=>currentUser,
   onCardsRendered:()=>document.dispatchEvent(new CustomEvent('ayojon:cardsrendered'))
 });
 document.addEventListener('ayojon:viewchange', event => insights.navigate(event.detail.view));

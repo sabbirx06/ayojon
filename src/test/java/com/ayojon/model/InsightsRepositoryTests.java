@@ -136,6 +136,29 @@ class InsightsRepositoryTests {
                 () -> repository.heatmapForUser(7)));
         assertSame(failure, assertThrows(org.springframework.dao.DataAccessResourceFailureException.class,
                 () -> repository.recommendationsForUser(7)));
+        when(jdbc.queryForObject(anyString(), eq(Long.class), eq(7))).thenThrow(failure);
+        assertSame(failure, assertThrows(org.springframework.dao.DataAccessResourceFailureException.class,
+                () -> repository.analyticsForUser(7)));
+    }
+
+    @Test
+    void analyticsBindsOnlyCurrentUserAndMapsTotalsTopCategoriesAreasAndMonthlyTrends() {
+        when(jdbc.queryForObject(contains("FROM attendance"), eq(Long.class), eq(7))).thenReturn(5L);
+        when(jdbc.query(contains("ec.category_name"), org.mockito.ArgumentMatchers.<RowMapper<AttendanceAnalytics.NamedCount>>any(), eq(7)))
+                .thenReturn(List.of(new AttendanceAnalytics.NamedCount("Music", 3L)));
+        when(jdbc.query(contains("e.area"), org.mockito.ArgumentMatchers.<RowMapper<AttendanceAnalytics.NamedCount>>any(), eq(7)))
+                .thenReturn(List.of(new AttendanceAnalytics.NamedCount("Gulshan", 4L)));
+        when(jdbc.query(contains("attend_month"), org.mockito.ArgumentMatchers.<RowMapper<AttendanceAnalytics.MonthlyCount>>any(), eq(7)))
+                .thenReturn(List.of(new AttendanceAnalytics.MonthlyCount("2026-11", 2L), new AttendanceAnalytics.MonthlyCount("2026-12", 3L)));
+
+        AttendanceAnalytics analytics = repository.analyticsForUser(7);
+        assertEquals(5L, analytics.totalAttended());
+        assertEquals(List.of(new AttendanceAnalytics.NamedCount("Music", 3L)), analytics.topCategories());
+        assertEquals(List.of(new AttendanceAnalytics.NamedCount("Gulshan", 4L)), analytics.topAreas());
+        assertEquals(List.of(
+                new AttendanceAnalytics.MonthlyCount("2026-11", 2L),
+                new AttendanceAnalytics.MonthlyCount("2026-12", 3L)), analytics.monthlyTrends());
+        verify(jdbc).queryForObject(contains("WHERE user_id = ?"), eq(Long.class), eq(7));
     }
 
     private static String normalize(String sql) {

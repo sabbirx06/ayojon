@@ -51,4 +51,46 @@ public class InsightsRepository {
                 row.getString("area"), row.getDouble("latitude"), row.getDouble("longitude"),
                 row.getLong("check_in_count")), userId);
     }
+
+    public AttendanceAnalytics analyticsForUser(int userId) {
+        Long total = jdbc.queryForObject(
+                "SELECT COUNT(*) FROM attendance WHERE user_id = ?",
+                Long.class, userId);
+        long totalAttended = total != null ? total : 0L;
+
+        List<AttendanceAnalytics.NamedCount> topCategories = jdbc.query("""
+                SELECT ec.category_name AS name, COUNT(*) AS attend_count
+                FROM attendance a
+                JOIN event e ON e.event_id = a.event_id
+                JOIN event_category ec ON ec.category_id = e.category_id
+                WHERE a.user_id = ?
+                GROUP BY ec.category_id, ec.category_name
+                ORDER BY attend_count DESC, ec.category_name ASC
+                LIMIT 5
+                """, (row, index) -> new AttendanceAnalytics.NamedCount(
+                row.getString("name"), row.getLong("attend_count")), userId);
+
+        List<AttendanceAnalytics.NamedCount> topAreas = jdbc.query("""
+                SELECT e.area AS name, COUNT(*) AS attend_count
+                FROM attendance a
+                JOIN event e ON e.event_id = a.event_id
+                WHERE a.user_id = ?
+                GROUP BY e.area
+                ORDER BY attend_count DESC, e.area ASC
+                LIMIT 5
+                """, (row, index) -> new AttendanceAnalytics.NamedCount(
+                row.getString("name"), row.getLong("attend_count")), userId);
+
+        List<AttendanceAnalytics.MonthlyCount> monthlyTrends = jdbc.query("""
+                SELECT TO_CHAR((a.checked_in_at AT TIME ZONE 'UTC') AT TIME ZONE 'Asia/Dhaka', 'YYYY-MM') AS attend_month,
+                       COUNT(*) AS attend_count
+                FROM attendance a
+                WHERE a.user_id = ?
+                GROUP BY attend_month
+                ORDER BY attend_month ASC
+                """, (row, index) -> new AttendanceAnalytics.MonthlyCount(
+                row.getString("attend_month"), row.getLong("attend_count")), userId);
+
+        return new AttendanceAnalytics(totalAttended, topCategories, topAreas, monthlyTrends);
+    }
 }
