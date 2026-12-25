@@ -62,7 +62,7 @@ public class AuthController {
                 && password.getBytes(StandardCharsets.UTF_8).length <= 72;
         if (!validName || !validEmail || !validPassword) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Enter a name, a valid email, and a password of 8–72 bytes.");
+                    "Enter a name, a valid email, and a password of 8-72 bytes.");
         }
 
         // Nobody can sign up as an admin.

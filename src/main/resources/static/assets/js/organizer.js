@@ -139,7 +139,7 @@ function eventCard(event) {
         </div>
         <div><span class="status-badge status-${status.style}">${status.text}</span> ${verified}</div>
       </div>
-      <p class="muted small">⌖ ${escapeHtml(event.venueName)} — ${escapeHtml(startText(event.startTime))}</p>
+      <p class="muted small">⌖ ${escapeHtml(event.venueName)} · ${escapeHtml(startText(event.startTime))}</p>
       ${poster}
       ${feedback}
       ${editButton}

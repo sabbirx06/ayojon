@@ -133,7 +133,7 @@ function fromAdminEvent(adminEvent) {
 
 function showEvent(event) {
   currentEvent = event;
-  document.title = `${event.title} — Ayojon`;
+  document.title = `${event.title} | Ayojon`;
 
   // textContent never runs HTML, so it is safe for text written by organizers.
   $('#event-poster').src = safeUrl(event.posterUrl) || defaultPoster;

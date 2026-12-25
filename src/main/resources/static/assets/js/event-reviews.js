@@ -66,7 +66,7 @@ async function publishReview(event, isStillShown) {
     return;
   }
   if (reviewText.length === 0 || reviewText.length > MAX_REVIEW_LENGTH) {
-    feedback.textContent = `Please write a brief review (1–${MAX_REVIEW_LENGTH} characters).`;
+    feedback.textContent = `Please write a brief review (1-${MAX_REVIEW_LENGTH} characters).`;
     return;
   }
 
@@ -100,7 +100,7 @@ function showSummary(summary) {
 
   if (total === 0) {
     $('#reviews-summary-count').textContent = 'No reviews yet';
-    $('#rating-average').textContent = '— ☆';
+    $('#rating-average').textContent = '- ☆';
     $('#rating-summary-text').textContent = 'Be the first attendee to review after checking in.';
   } else {
     $('#reviews-summary-count').textContent = countText(total, 'review');

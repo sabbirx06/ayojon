@@ -30,7 +30,7 @@ const BOTTOM_SPACE = 34;
 // ==================== The three cards ====================
 
 export function showAnalyticsBeforeLogin(box) {
-  showThreeCards(box, '—', [
+  showThreeCards(box, '-', [
     'Log in to see your attendance stats.',
     'Your favourite interests will appear here.',
     'Discover the places you return to.',
@@ -38,7 +38,7 @@ export function showAnalyticsBeforeLogin(box) {
 }
 
 export function showAnalyticsLoading(box) {
-  showThreeCards(box, '—', [
+  showThreeCards(box, '-', [
     'Loading attendance stats…',
     'Loading top categories…',
     'Loading favourite neighbourhoods…',
@@ -77,8 +77,8 @@ export function showAnalytics(box, data) {
 function showThreeCards(box, totalValue, messages) {
   box.innerHTML =
     card('TOTAL EVENTS ATTENDED', totalValue, `<p>${messages[0]}</p>`) +
-    card('TOP CATEGORIES', '—', `<p>${messages[1]}</p>`) +
-    card('FAVOURITE NEIGHBOURHOODS', '—', `<p>${messages[2]}</p>`);
+    card('TOP CATEGORIES', '-', `<p>${messages[1]}</p>`) +
+    card('FAVOURITE NEIGHBOURHOODS', '-', `<p>${messages[2]}</p>`);
 }
 
 function card(label, value, content) {
@@ -93,7 +93,7 @@ function card(label, value, content) {
 /** A card with the winner in big text and the top five listed below it. */
 function rankedCard(label, items, emptyMessage) {
   if (items.length === 0) {
-    return card(label, '—', `<p>${emptyMessage}</p>`);
+    return card(label, '-', `<p>${emptyMessage}</p>`);
   }
 
   let rows = '';
@@ -131,7 +131,7 @@ export function showMonthlyChart(chart, subtitle, activeMonths) {
   const months = addEmptyMonths(activeMonths);
   const firstMonth = monthLabel(months[0].month);
   const lastMonth = monthLabel(months[months.length - 1].month);
-  subtitle.textContent = months.length === 1 ? firstMonth : `${firstMonth} – ${lastMonth}`;
+  subtitle.textContent = months.length === 1 ? firstMonth : `${firstMonth} - ${lastMonth}`;
 
   let busiest = months[0];
   for (const item of months) {

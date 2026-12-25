@@ -90,7 +90,7 @@ export function validateReport({ reason, details }) {
 
   const length = details.trim().length;
   if (length < MIN_DETAILS || length > MAX_DETAILS) {
-    return `Please describe the problem in ${MIN_DETAILS}–${MAX_DETAILS} characters.`;
+    return `Please describe the problem in ${MIN_DETAILS}-${MAX_DETAILS} characters.`;
   }
   return null;
 }

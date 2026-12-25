@@ -156,7 +156,7 @@ export function createSavedPage({
     const isMine = page.owner;
     openCollection = collection;
 
-    root.title = `${collection.name} — Ayojon`;
+    root.title = `${collection.name} | Ayojon`;
     $('#collection-title').textContent = collection.name;
 
     const count = countText(collection.eventCount, 'event');

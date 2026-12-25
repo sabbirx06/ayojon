@@ -57,7 +57,7 @@ public class DisputeController {
         if (details.length() < MIN_DETAILS_LENGTH || details.length() > MAX_DETAILS_LENGTH) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
                     "Please describe the problem in "
-                            + MIN_DETAILS_LENGTH + "–" + MAX_DETAILS_LENGTH + " characters.");
+                            + MIN_DETAILS_LENGTH + "-" + MAX_DETAILS_LENGTH + " characters.");
         }
 
         checkMayReport(user, eventId);

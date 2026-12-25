@@ -22,7 +22,7 @@ export function shortDate(value) {
   return `${day} · ${clockTime(value)}`;
 }
 
-/** For the event page: "Fri, Nov 20, 2026 · 3:00 PM – 9:00 PM" */
+/** For the event page: "Fri, Nov 20, 2026 · 3:00 PM - 9:00 PM" */
 export function schedule(start, end) {
   const startDay = format(start, {
     weekday: 'short',
@@ -31,19 +31,19 @@ export function schedule(start, end) {
     year: 'numeric',
   });
   const startText = `${startDay} · ${clockTime(start)}`;
-  if (isSameDay(start, end)) return `${startText} – ${clockTime(end)}`;
+  if (isSameDay(start, end)) return `${startText} - ${clockTime(end)}`;
 
   const endDay = format(end, { weekday: 'short', month: 'short', day: 'numeric' });
-  return `${startText} – ${endDay} · ${clockTime(end)}`;
+  return `${startText} - ${endDay} · ${clockTime(end)}`;
 }
 
-/** For the planner: "3:00 PM – 6:00 PM". The end day is added if it is another day. */
+/** For the planner: "3:00 PM - 6:00 PM". The end day is added if it is another day. */
 export function timeRange(start, end) {
   if (!start || !end) return '';
-  if (isSameDay(start, end)) return `${clockTime(start)} – ${clockTime(end)}`;
+  if (isSameDay(start, end)) return `${clockTime(start)} - ${clockTime(end)}`;
 
   const endDay = format(end, { month: 'short', day: 'numeric' });
-  return `${clockTime(start)} – ${endDay} ${clockTime(end)}`;
+  return `${clockTime(start)} - ${endDay} ${clockTime(end)}`;
 }
 
 /** For the heading of a planner day. dateKey is the same for all events on that day. */

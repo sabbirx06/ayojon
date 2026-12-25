@@ -104,7 +104,7 @@ public class ReviewController {
         String text = request.reviewText() == null ? "" : request.reviewText().trim();
         if (text.isEmpty() || text.length() > MAX_REVIEW_LENGTH) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Please write a brief review (1–" + MAX_REVIEW_LENGTH + " characters).");
+                    "Please write a brief review (1-" + MAX_REVIEW_LENGTH + " characters).");
         }
 
         return reviews.create(user.id(), eventId, request.rating(), text, user.name())

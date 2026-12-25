@@ -73,7 +73,7 @@ public class EventChangeNotifier {
     }
 
     private void sendToFollowers(int eventId, String title, String summary) {
-        String message = "\"" + title + "\" — " + summary + ".";
+        String message = "\"" + title + "\": " + summary + ".";
         List<Notification> created = notifications.createForEventFollowers(eventId, title, message);
         for (Notification notification : created) {
             publisher.publishEvent(new NotificationCreatedEvent(notification));
@@ -100,7 +100,7 @@ public class EventChangeNotifier {
         if (end == null) {
             return start.format(DISPLAY_FORMAT);
         }
-        return start.format(DISPLAY_FORMAT) + " – " + end.format(DISPLAY_FORMAT);
+        return start.format(DISPLAY_FORMAT) + " - " + end.format(DISPLAY_FORMAT);
     }
 
     private static boolean equalsTrimmed(String a, String b) {

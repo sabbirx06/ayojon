@@ -93,7 +93,7 @@ const aliases = {
 
 // Every view and its title. A view called X is the section with id "X-view" in index.html.
 const viewTitles = {
-  landing: 'Meet Ayojon',
+  landing: 'Find your next event',
   discover: 'Discover',
   events: 'Events',
   'event-detail': 'Event details',
@@ -143,7 +143,7 @@ function route() {
   for (const dialog of $$('dialog[open]')) dialog.close();
   markActiveLink(view);
   closeMenu();
-  document.title = `${viewTitles[view]} — Ayojon`;
+  document.title = `${viewTitles[view]} | Ayojon`;
 
   // Tells every feature file that another view is open, so it can load its data.
   document.dispatchEvent(new CustomEvent('ayojon:viewchange', { detail: { name, view, params } }));

@@ -458,7 +458,7 @@ async function saveEventDetails() {
 // ==================== Dates ====================
 
 function formatDate(value) {
-  if (!value) return '—';
+  if (!value) return '-';
   const options = { month: 'short', day: 'numeric', year: 'numeric' };
   return new Date(value).toLocaleDateString('en-US', options);
 }

@@ -62,7 +62,7 @@ function showAccount() {
     $('#profile-name').textContent = 'Your profile';
     $('#profile-email').textContent = 'Log in to see your account details.';
     $('#profile-avatar').textContent = 'A';
-    $('#profile-points').textContent = '—';
+    $('#profile-points').textContent = '-';
   }
   $('#profile-login').hidden = Boolean(currentUser);
 }
