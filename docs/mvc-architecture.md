@@ -12,15 +12,16 @@ with Spring MVC JSON controllers and browser-rendered HTML views.
 | Model | `model/FollowedEvent.java`, `model/EventFollowRepository.java`, `model/Notification.java`, `model/NotificationRepository.java`, `model/NotificationCreatedEvent.java`, `model/EventChangeNotifier.java` | Event follow subscriptions, time/venue/status diff detection, persisted notifications, and domain events. |
 | Model | `model/Review.java`, `model/ReviewSummary.java`, `model/ReviewRepository.java` | Numerical ratings and brief written reviews tied to verified attendance. |
 | Model | `model/EventCollection.java`, `model/SavedEvent.java`, `model/TrendingEvent.java`, `model/CollectionRepository.java` | Saved events: wishlists and custom collections (F9) and the weekly trending ranking (F8). |
+| Model | `model/PlannedEvent.java`, `model/PlannerOverlap.java`, `model/PlannerSummary.java`, `model/PlannerSchedule.java`, `model/PlannerRepository.java` | User event planner persistence (`itinerary`, `itinerary_item`) and chronological timestamp-overlap detection (F10, F11). |
+| Model | `model/CalendarEvent.java`, `model/CalendarExport.java`, `model/CalendarRepository.java` | Calendar export (F13): the published events a user saved, and the pure text formatting of the `.ics` and CSV files. |
+| Model | `model/DisputeReason.java`, `model/DisputeRepository.java`, `model/DisputeReport.java` | Dispute reports (F14): the fixed list of reasons, and the parameterized SQL to file, count and list reports. |
 | Controller | `controller/AuthController.java`, `controller/AttendanceController.java` | Handle authentication and attendance URLs, validate input, call the model, and return response data or HTTP errors. |
-| Controller | `controller/EventController.java`, `controller/EventFollowController.java`, `controller/NotificationController.java`, `controller/ReviewController.java` | Handle `/api/events` search/submissions/live updates, `/api/events/{id}/follow` subscriptions, `/api/events/{id}/reviews` post-attendance reviews, and `/api/notifications` + `/stream` SSE push. |
+| Controller | `controller/EventController.java`, `controller/EventFollowController.java`, `controller/NotificationController.java`, `controller/ReviewController.java`, `controller/PlannerController.java` | Handle `/api/events` search/submissions/live updates, `/api/events/{id}/follow` subscriptions, `/api/events/{id}/reviews` post-attendance reviews, `/api/planner` schedule & overlap checks, and `/api/notifications` + `/stream` SSE push. |
 | Controller | `controller/CollectionController.java`, `controller/TrendingController.java` | Handle `/api/collections` URLs (only your own collections can change) and `GET /api/events/trending`. |
-| Controller | `controller/AdminController.java` | Handle `/api/admin` URLs for admin review of events, authenticated Verified trust badges, live event status/detail updates, users, and disputes. |
-| Model | `model/CalendarEvent.java`, `model/CalendarExport.java`, `model/CalendarRepository.java` | Calendar export (F2): the published events a user saved, and the pure text formatting of the `.ics` and CSV files. |
-| Model | `model/DisputeReason.java`, `model/DisputeRepository.java`, `model/DisputeReport.java` | Dispute reports (F3): the fixed list of reasons, and the parameterized SQL to file, count and list reports. |
 | Controller | `controller/CalendarController.java`, `controller/DisputeController.java` | Handle `GET /api/calendar/export` (file download) and `POST /api/disputes`, `GET /api/disputes/mine`. |
+| Controller | `controller/AdminController.java` | Handle `/api/admin` URLs for admin review of events, authenticated Verified trust badges, live event status/detail updates, users, and disputes. |
+| View | `resources/static/index.html`, `styles.css`, `assets/js/auth.js`, `assets/js/profile.js`, `assets/js/notifications.js`, `assets/js/planner.js` | Display the interface, submit user actions, manage real-time SSE notifications, render the planner timeline & timestamp collision alerts, and display controller responses. |
 | View | `assets/js/calendar-export.js`, `assets/js/disputes.js` | The Planner's Export to Calendar menu, the event page's Add to calendar links, and the Report dialog. |
-| View | `resources/static/index.html`, `styles.css`, `assets/js/auth.js`, `assets/js/profile.js`, `assets/js/notifications.js` | Display the interface, submit user actions, manage real-time SSE notifications, and render controller responses. |
 | View | `assets/js/discover.js`, `assets/js/event-detail.js`, `assets/js/event-format.js` | Discover search and filters (F5), Verified trust badge display, Follow Event Updates, and the event detail page (F6). |
 | View | `assets/js/event-card.js`, `assets/js/bookmarks.js`, `assets/js/saved-page.js`, `assets/js/trending.js`, `assets/js/saved.js` | The shared event card with its ♡ button, the Saved page and collection picker (F9), and Trending on the Events page (F8). |
 | Routing and security | Spring MVC annotations, `config/SecurityConfig.java` | Route requests, enforce CSRF, authenticate sessions, and handle login/logout. Authentication reads accounts through the same model repository. |
@@ -53,11 +54,11 @@ existing dependencies: the controller returns JSON, and JavaScript updates
 the HTML view. It does not use server-side templates. Confirm this rendering
 choice with the instructor if the assignment requires that exact example.
 
-The backend implements accounts, the attendance foundation, event search (F5),
-event details (F6), organizer event submission, and admin review. Saved items
-and planner screens remain UI previews; database tables alone do not make
-those features implemented MVC flows. Add their model and controller code when
-implementing those features.
+The backend implements accounts, attendance check-in, badges/vouchers, event search (F5),
+event details (F6), organizer event submission and edit history, admin review,
+event following & notifications, post-attendance reviews, saved collections &
+trending, calendar export (`.ics`/CSV), dispute reporting, personal insights,
+and the personal event planner with overlapping-timestamp detection.
 
 ## Event search and details (F5, F6)
 

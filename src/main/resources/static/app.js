@@ -12,6 +12,7 @@ import './assets/js/disputes.js';
 import { initOrganizerView } from './assets/js/organizer.js';
 import { initAdminView } from './assets/js/admin.js';
 import { initNotifications } from './assets/js/notifications.js';
+import { initPlannerView } from './assets/js/planner.js';
 
 let activeView = '';
 let eventsScroll = 0;
@@ -40,6 +41,8 @@ function canView(view) {
 
 function updateRoles() {
   if (!currentUser) closeMenu();
+  document.documentElement.dataset.userRole = currentUser ? currentUser.role : '';
+  document.documentElement.dataset.previewRole = effectiveRole();
   $$('[data-session-only]').forEach(element => element.hidden = !currentUser);
   $$('[data-guest-only]').forEach(element => element.hidden = Boolean(currentUser));
   $$('.brand').forEach(link => link.href = currentUser ? '#discover' : '#landing');
@@ -52,6 +55,7 @@ function updateRoles() {
 
 $('#demo-role').addEventListener('change', () => {
   updateRoles();
+  document.dispatchEvent(new CustomEvent('ayojon:sessionchange'));
   if (!currentUser) return;
   if (!canView(activeView)) location.hash = 'discover';
   toast($('#demo-role').value ? 'Preview role updated. Your account permissions are unchanged.' : 'Showing your account role.');
@@ -171,5 +175,6 @@ updateRoles();
 route();
 initAuth();
 initNotifications();
+initPlannerView();
 initOrganizerView();
 initAdminView();
