@@ -19,6 +19,9 @@ test('HTML mounts stay inside their routed views and app loads the integration',
   document.body.innerHTML = readFileSync('src/main/resources/static/index.html','utf8');
   assert.equal(document.querySelector('#recommended-events').closest('.view-panel').id,'discover-view');
   assert.equal(document.querySelector('#attendance-heat-map').closest('.view-panel').id,'profile-view');
+  assert.equal(document.querySelector('#attendance-analytics-container').closest('.view-panel').id,'profile-view');
+  assert.equal(document.querySelector('#attendance-trend-chart').closest('.view-panel').id,'profile-view');
+  assert.equal(document.querySelector('#attendance-trend-subtitle').closest('.view-panel').id,'profile-view');
   assert.match(readFileSync('src/main/resources/static/app.js','utf8'),/import '\.\/assets\/js\/insights-wiring\.js'/);
 });
 
@@ -151,4 +154,79 @@ test('profile shows real radial hotspots and a radius control, not fake attendan
   assert.equal($('#map night'),null);
   assert.equal($('#map a').getAttribute('href'),'#event-detail?id=1');
   await window.happyDOM.close();
+});
+
+async function setupWithAnalytics(request) {
+  const window = new Window({url:'http://localhost/'});
+  globalThis.document = window.document;
+  const {createInsights} = await import('../../main/resources/static/assets/js/insights.js');
+  document.body.innerHTML = '<div id="map"></div><div id="picks"></div><div id="analytics"></div><span id="trend-sub"></span><div id="trend"></div>';
+  let user = {id:7};
+  const ui = createInsights({
+    map:document.querySelector('#map'),
+    picks:document.querySelector('#picks'),
+    analytics:document.querySelector('#analytics'),
+    trend:document.querySelector('#trend'),
+    trendSubtitle:document.querySelector('#trend-sub'),
+    request,
+    getUser:()=>user
+  });
+  return {ui, window, logout:()=>{user=null;ui.sessionChanged();}, $:s=>document.querySelector(s)};
+}
+
+test('profile renders personal attendance analytics, ranked breakdowns, and monthly trend chart with escaping', async () => {
+  const {$,ui,window} = await setupWithAnalytics(async path => {
+    if (path === '/api/insights/heatmap') return [];
+    if (path === '/api/insights/analytics') return {
+      totalAttended: 4,
+      topCategories: [{name:'Music & <Arts>', count:3}, {name:'Tech', count:1}],
+      topAreas: [{name:'Gulshan', count:2}, {name:'Banani', count:2}],
+      monthlyTrends: [{month:'2026-10', count:1}, {month:'2026-11', count:3}]
+    };
+    throw new Error(`Unexpected path ${path}`);
+  });
+  await ui.navigate('profile');
+  assert.match($('#analytics').textContent, /4/);
+  assert.match($('#analytics').textContent, /Music & <Arts>/);
+  assert.equal($('#analytics Arts'), null);
+  assert.match($('#analytics').textContent, /Gulshan/);
+  assert.equal(document.querySelectorAll('#trend svg.trend-chart .trend-bar').length, 2);
+  assert.match($('#trend').textContent, /Oct 2026/);
+  assert.match($('#trend').textContent, /Nov 2026/);
+  assert.match($('#trend .trend-summary').textContent, /Peak month: Nov 2026 \(3 check-ins\)/);
+  assert.equal($('#trend-sub').textContent, 'Oct 2026 – Nov 2026');
+  await window.happyDOM.close();
+});
+
+test('personal analytics handles empty state, partial errors, and logout race safely', async () => {
+  let env = await setupWithAnalytics(async path => path.endsWith('/heatmap') ? [] : {
+    totalAttended: 0, topCategories: [], topAreas: [], monthlyTrends: []
+  });
+  await env.ui.navigate('profile');
+  assert.match(env.$('#analytics').textContent, /No check-ins yet/);
+  assert.match(env.$('#trend').textContent, /No monthly check-ins yet/);
+  assert.equal(env.$('#trend svg'), null);
+  await env.window.happyDOM.close();
+
+  env = await setupWithAnalytics(async path => {
+    if (path.endsWith('/heatmap')) return [{eventId:1,title:'Event',area:'Dhaka',latitude:23.79,longitude:90.41,checkInCount:1}];
+    throw new Error('database internal error');
+  });
+  await env.ui.navigate('profile');
+  assert.ok(env.$('#map svg'));
+  assert.match(env.$('#analytics').textContent, /could not be loaded/);
+  assert.doesNotMatch(env.$('#analytics').textContent, /internal/);
+  assert.match(env.$('#trend').textContent, /could not be loaded/);
+  await env.window.happyDOM.close();
+
+  let resolveAnalytics;
+  env = await setupWithAnalytics(path => path.endsWith('/heatmap') ? Promise.resolve([]) : new Promise(r => resolveAnalytics = r));
+  const nav = env.ui.navigate('profile');
+  env.logout();
+  resolveAnalytics({totalAttended:9, topCategories:[{name:'Secret',count:9}], topAreas:[], monthlyTrends:[{month:'2026-12',count:9}]});
+  await nav;
+  assert.doesNotMatch(env.$('#analytics').textContent, /Secret/);
+  assert.match(env.$('#analytics').textContent, /Log in to see your attendance stats/);
+  assert.equal(env.$('#trend svg'), null);
+  await env.window.happyDOM.close();
 });

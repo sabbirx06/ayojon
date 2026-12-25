@@ -6,15 +6,22 @@ import java.sql.Timestamp;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.Map;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.dao.DataAccessException;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.*;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 import org.springframework.web.server.ResponseStatusException;
 
 @RestController
 @RequestMapping("/api/admin")
 public class AdminController {
+    private static final Logger log = LoggerFactory.getLogger(AdminController.class);
     private static final List<String> LIVE_STATUSES = List.of("PUBLISHED", "CANCELLED", "COMPLETED");
 
     private final EventRepository events;
@@ -34,11 +41,7 @@ public class AdminController {
         this.notifier = notifier;
     }
 
-    public record ReviewDecision(String decision, String note, Boolean verify, String sourceUrl) {
-        public ReviewDecision(String decision, String note) {
-            this(decision, note, null, null);
-        }
-    }
+    public record ReviewDecision(String decision, String note) {}
 
     public record VerificationDecision(Boolean verified, String sourceUrl) {}
     public record EventStatusUpdate(String status, String note) {}
@@ -96,12 +99,6 @@ public class AdminController {
             case "APPROVED" -> {
                 events.updateStatus(id, "PUBLISHED");
                 reviews.create(id, admin.id(), "APPROVED", note);
-                if (Boolean.TRUE.equals(decision.verify())) {
-                    String source = sanitizeVerificationSource(decision.sourceUrl());
-                    events.updateVerification(id, true);
-                    reviews.create(id, admin.id(), "VERIFIED",
-                            source != null ? source : "Verified by admin on approval");
-                }
                 if (notifier != null) {
                     notifier.notifyStatusChange(event, "PUBLISHED");
                 }
@@ -135,27 +132,23 @@ public class AdminController {
                                            Principal principal) {
         var admin = users.findByEmail(principal.getName())
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.UNAUTHORIZED));
-        var event = events.findById(id)
+        events.findById(id)
                 .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND, "Event not found."));
 
-        boolean targetVerified = decision.verified() == null || decision.verified();
-        if (targetVerified && !"PUBLISHED".equals(event.status())) {
+        if (decision == null || decision.verified() == null) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Only published events can receive an authenticated Verified trust badge.");
+                    "Verification choice (yes or no) is required.");
         }
+        boolean targetVerified = decision.verified();
 
-        String source = sanitizeVerificationSource(decision.sourceUrl());
+        sanitizeVerificationSource(decision.sourceUrl());
         events.updateVerification(id, targetVerified);
-        reviews.create(id, admin.id(), targetVerified ? "VERIFIED" : "UNVERIFIED",
-                source != null ? source
-                        : (targetVerified ? "Authenticated Verified trust badge issued by admin"
-                        : "Verified trust badge revoked by admin"));
 
         return Map.of(
                 "verified", targetVerified,
                 "message", targetVerified
-                        ? "Authenticated Verified trust badge issued."
-                        : "Verified trust badge revoked.");
+                        ? "Event marked as Verified."
+                        : "Event marked as Not verified.");
     }
 
     @PostMapping("/events/{id}/status")
@@ -238,6 +231,33 @@ public class AdminController {
         }
         disputes.updateStatus(id, update.status());
         return Map.of("message", "Dispute report marked as " + update.status());
+    }
+
+    @ExceptionHandler(DataIntegrityViolationException.class)
+    public ResponseEntity<Map<String, String>> dataIntegrityError(DataIntegrityViolationException ex) {
+        log.error("Admin data integrity error", ex);
+        String detail = ex.getMostSpecificCause() != null ? ex.getMostSpecificCause().getMessage() : null;
+        String message = (detail != null && !detail.isBlank())
+                ? "Database constraint error: " + detail
+                : "Could not save admin change due to a database constraint.";
+        return ResponseEntity.badRequest().body(Map.of("message", message));
+    }
+
+    @ExceptionHandler(DataAccessException.class)
+    public ResponseEntity<Map<String, String>> databaseError(DataAccessException ex) {
+        log.error("Admin database operation failed", ex);
+        return ResponseEntity.status(HttpStatus.INTERNAL_SERVER_ERROR)
+                .body(Map.of("message", "Verification service failed while updating the database. Check server logs and database schema."));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, String>> unreadableBody() {
+        return ResponseEntity.badRequest().body(Map.of("message", "Invalid request payload."));
+    }
+
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ResponseEntity<Map<String, String>> invalidValue(MethodArgumentTypeMismatchException ex) {
+        return ResponseEntity.badRequest().body(Map.of("message", "The value for " + ex.getName() + " is not valid."));
     }
 
     @ExceptionHandler(ResponseStatusException.class)

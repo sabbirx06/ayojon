@@ -102,4 +102,37 @@ class InsightsSqlIntegrationTests {
         jdbc.update("UPDATE event SET latitude=91 WHERE event_id=8");
         assertTrue(insights.heatmapForUser(1).isEmpty());
     }
+
+    @Test
+    void analyticsAggregatesPersonalTotalTopCategoriesAreasAndMonthlyTrends() {
+        jdbc.update("INSERT INTO event(event_id,organizer_id,category_id,title,area,venue_name,venue_address,"
+                + "latitude,longitude,start_time,end_time,base_price,status) VALUES "
+                + "(11,1,2,'Art Banani','Banani','Gallery','Road',23.79,90.40,'2026-11-10 18:00:00','2026-11-10 20:00:00',0,'PUBLISHED'),"
+                + "(12,1,1,'Music Dhanmondi','Dhanmondi','Club','Road',23.74,90.37,'2026-11-15 18:00:00','2026-11-15 20:00:00',0,'PUBLISHED')");
+        jdbc.update("INSERT INTO attendance(user_id,event_id,checked_in_at) VALUES "
+                + "(1,11,'2026-11-10 14:00:00'),(1,12,'2026-11-15 19:00:00')");
+
+        AttendanceAnalytics userOne = insights.analyticsForUser(1);
+        assertEquals(3L, userOne.totalAttended());
+        assertEquals("Music", userOne.topCategories().getFirst().name());
+        assertEquals(2L, userOne.topCategories().getFirst().count());
+        assertEquals("Art", userOne.topCategories().get(1).name());
+        assertEquals(1L, userOne.topCategories().get(1).count());
+        assertEquals(3, userOne.topAreas().size());
+        assertEquals(java.util.List.of("Banani", "Dhanmondi", "Gulshan"),
+                userOne.topAreas().stream().map(AttendanceAnalytics.NamedCount::name).toList());
+        assertEquals(2L, userOne.monthlyTrends().stream()
+                .filter(m -> m.month().equals("2026-11")).findFirst().orElseThrow().count());
+        // 2026-11-15 19:00:00 UTC is 2026-11-16 01:00:00 BDT, still 2026-11; check boundary across month end:
+        jdbc.update("INSERT INTO attendance(user_id,event_id,checked_in_at) VALUES (2,11,'2026-11-30 20:00:00')");
+        AttendanceAnalytics userTwo = insights.analyticsForUser(2);
+        assertEquals(2L, userTwo.totalAttended());
+        assertTrue(userTwo.monthlyTrends().stream().anyMatch(m -> m.month().equals("2026-12") && m.count() == 1L));
+
+        AttendanceAnalytics empty = insights.analyticsForUser(3);
+        assertEquals(0L, empty.totalAttended());
+        assertTrue(empty.topCategories().isEmpty());
+        assertTrue(empty.topAreas().isEmpty());
+        assertTrue(empty.monthlyTrends().isEmpty());
+    }
 }

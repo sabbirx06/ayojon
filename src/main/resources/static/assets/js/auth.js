@@ -33,6 +33,7 @@ async function login(email, password) {
 }
 
 function updateSessionUI() {
+  document.documentElement.dataset.userRole = currentUser ? currentUser.role : '';
   $('#nav-auth').innerHTML = currentUser
     ? `<a class="avatar nav-avatar" href="#profile" aria-label="Your profile">${escapeHtml(currentUser.name.slice(0,1).toUpperCase())}</a><button class="logout-button" type="button">Log out</button>`
     : '<a href="#login" class="text-link">Log in</a><a href="#signup" class="btn btn-sm btn-primary">Sign up ↗</a>';

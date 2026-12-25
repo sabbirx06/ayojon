@@ -172,7 +172,7 @@ class AdminControllerTests {
     }
 
     @Test
-    void adminCanApproveAndIssueVerifiedBadge() throws Exception {
+    void adminApprovalDoesNotModifyVerificationBadge() throws Exception {
         var sampleEvent = new Event(1, 10, "Organizer A", "Music", "Rooftop Banani", "Dhaka",
                 "Concert", "Description", "2026-11-20T18:00:00", "2026-11-20T22:00:00",
                 null, "DRAFT", "2026-11-12T10:00:00", null, null, null);
@@ -181,7 +181,7 @@ class AdminControllerTests {
                 new User(99, "Admin User", "admin@example.com", "ADMIN", 0, "hash")));
 
         var csrf = csrf();
-        String body = "{\"decision\":\"APPROVED\",\"note\":\"Confirmed\",\"verify\":true,\"sourceUrl\":\"https://official.example/event\"}";
+        String body = "{\"decision\":\"APPROVED\",\"note\":\"Confirmed\"}";
 
         mvc.perform(post("/api/admin/events/1/review")
                 .session(csrf.session())
@@ -193,14 +193,13 @@ class AdminControllerTests {
                 .andExpect(jsonPath("$.message").value("Event approved and published."));
 
         verify(events).updateStatus(1, "PUBLISHED");
-        verify(events).updateVerification(1, true);
+        verify(events, never()).updateVerification(anyInt(), anyBoolean());
         verify(reviews).create(1, 99, "APPROVED", "Confirmed");
-        verify(reviews).create(1, 99, "VERIFIED", "https://official.example/event");
         verify(notifier).notifyStatusChange(sampleEvent, "PUBLISHED");
     }
 
     @Test
-    void adminCanIssueAndRevokeAuthenticatedVerifiedBadge() throws Exception {
+    void adminCanVerifyAndUnverifyPublishedEvent() throws Exception {
         var published = new Event(1, 10, "Organizer A", "Music", "Rooftop Banani", "Dhaka",
                 "Concert", "Description", "2026-11-20T18:00:00", "2026-11-20T22:00:00",
                 null, "PUBLISHED", "2026-11-12T10:00:00", "APPROVED", null, null);
@@ -214,13 +213,12 @@ class AdminControllerTests {
                 .sessionAttr("SPRING_SECURITY_CONTEXT", authContext("admin@example.com", "ROLE_ADMIN"))
                 .header(csrf.header(), csrf.token())
                 .contentType("application/json")
-                .content("{\"verified\":true,\"sourceUrl\":\"https://organizer.example/proof\"}"))
+                .content("{\"verified\":true}"))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.verified").value(true))
-                .andExpect(jsonPath("$.message").value("Authenticated Verified trust badge issued."));
+                .andExpect(jsonPath("$.message").value("Event marked as Verified."));
 
         verify(events).updateVerification(1, true);
-        verify(reviews).create(1, 99, "VERIFIED", "https://organizer.example/proof");
 
         var csrf2 = csrf();
         mvc.perform(post("/api/admin/events/1/verify")
@@ -230,20 +228,24 @@ class AdminControllerTests {
                 .contentType("application/json")
                 .content("{\"verified\":false}"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.verified").value(false));
+                .andExpect(jsonPath("$.verified").value(false))
+                .andExpect(jsonPath("$.message").value("Event marked as Not verified."));
 
         verify(events).updateVerification(1, false);
-        verify(reviews).create(1, 99, "UNVERIFIED", "Verified trust badge revoked by admin");
+        verify(events, never()).logChange(anyInt(), anyInt(), anyString());
+        verifyNoInteractions(reviews);
     }
 
     @Test
-    void nonPublishedEventCannotReceiveVerifiedBadge() throws Exception {
-        var draft = new Event(1, 10, "Organizer A", "Music", "Rooftop Banani", "Dhaka",
+    void adminVerifyDatabaseErrorReturnsReadableMessage() throws Exception {
+        var published = new Event(1, 10, "Organizer A", "Music", "Rooftop Banani", "Dhaka",
                 "Concert", "Description", "2026-11-20T18:00:00", "2026-11-20T22:00:00",
-                null, "DRAFT", "2026-11-12T10:00:00", null, null, null);
-        when(events.findById(1)).thenReturn(Optional.of(draft));
+                null, "PUBLISHED", "2026-11-12T10:00:00", "APPROVED", null, null);
+        when(events.findById(1)).thenReturn(Optional.of(published));
         when(users.findByEmail("admin@example.com")).thenReturn(Optional.of(
                 new User(99, "Admin User", "admin@example.com", "ADMIN", 0, "hash")));
+        doThrow(new org.springframework.dao.DataAccessResourceFailureException("db error"))
+                .when(events).updateVerification(1, true);
 
         var csrf = csrf();
         mvc.perform(post("/api/admin/events/1/verify")
@@ -252,10 +254,30 @@ class AdminControllerTests {
                 .header(csrf.header(), csrf.token())
                 .contentType("application/json")
                 .content("{\"verified\":true}"))
-                .andExpect(status().isBadRequest())
-                .andExpect(jsonPath("$.message").value("Only published events can receive an authenticated Verified trust badge."));
+                .andExpect(status().isInternalServerError())
+                .andExpect(jsonPath("$.message").value("Verification service failed while updating the database. Check server logs and database schema."));
+    }
 
-        verify(events, never()).updateVerification(anyInt(), anyBoolean());
+    @Test
+    void adminCanVerifyEveryUploadedEventIncludingDrafts() throws Exception {
+        var draft = new Event(2, 10, "Organizer A", "Music", "Rooftop Banani", "Dhaka",
+                "Draft Concert", "Description", "2026-11-20T18:00:00", "2026-11-20T22:00:00",
+                null, "DRAFT", "2026-11-12T10:00:00", null, null, null);
+        when(events.findById(2)).thenReturn(Optional.of(draft));
+        when(users.findByEmail("admin@example.com")).thenReturn(Optional.of(
+                new User(99, "Admin User", "admin@example.com", "ADMIN", 0, "hash")));
+
+        var csrf = csrf();
+        mvc.perform(post("/api/admin/events/2/verify")
+                .session(csrf.session())
+                .sessionAttr("SPRING_SECURITY_CONTEXT", authContext("admin@example.com", "ROLE_ADMIN"))
+                .header(csrf.header(), csrf.token())
+                .contentType("application/json")
+                .content("{\"verified\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.verified").value(true));
+
+        verify(events).updateVerification(2, true);
     }
 
     @Test
